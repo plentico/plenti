@@ -699,8 +699,12 @@
 
   function loadData() {
     if (state.data) return Promise.resolve(state.data);
-    return fetch(cmsUrl("/admin/data.json"))
-      .then(function (res) { return res.json(); })
+    // The page's loader stub may already be fetching data.json (see
+    // cmsLoaderScript); reuse its promise so the download overlaps cms.js.
+    var dataPromise = window.plentiCmsDataPromise ||
+      fetch(window.plentiCmsDataUrl || cmsUrl("/admin/data.json"))
+        .then(function (res) { return res.json(); });
+    return dataPromise
       .then(function (data) {
         state.data = data;
         // In local dev, /plenti-media lists files on disk so the library

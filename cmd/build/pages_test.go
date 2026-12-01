@@ -110,8 +110,9 @@ prop content;
 }
 func TestCMSLoaderScript(t *testing.T) {
 	env := map[string]any{
-		"baseurl": "/docs/",
-		"local":   false,
+		"baseurl":     "/docs/",
+		"local":       false,
+		"fingerprint": "fp123",
 		"cms": map[string]any{
 			"provider":     "gitlab",
 			"app_id":       "abc123",
@@ -121,6 +122,12 @@ func TestCMSLoaderScript(t *testing.T) {
 	got := cmsLoaderScript(env)
 	for _, want := range []string{
 		`var BASE = "/docs/";`,
+		// data.json URL is fingerprinted so the browser can cache it across
+		// page loads without revalidation; new builds get a fresh URL.
+		`var DATA_URL = "/docs/admin/data.json?v=fp123";`,
+		"window.plentiCmsDataUrl = DATA_URL;",
+		`fetch(DATA_URL, { cache: "force-cache" })`,
+		"window.plentiCmsDataPromise",
 		"loadCms",
 		"plenti:cms-auth",
 		// local=false, oauth=true: eager load on OAuth callback or stored token.
@@ -137,6 +144,8 @@ func TestCMSLoaderScriptDefaults(t *testing.T) {
 	got := cmsLoaderScript(map[string]any{})
 	for _, want := range []string{
 		`var BASE = "/";`,
+		// No fingerprint configured: data.json URL stays unversioned.
+		`var DATA_URL = "/admin/data.json";`,
 		// No cms config: never eager-load on ?code= alone.
 		"else if (false && /[?&]code=/.test(window.location.search))",
 	} {

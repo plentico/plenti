@@ -281,12 +281,16 @@ func cmsLoaderScript(envProp any) string {
 	baseurl := "/"
 	local := false
 	oauth := false
+	fingerprint := ""
 	if env, ok := envProp.(map[string]any); ok {
 		if v, ok := env["baseurl"].(string); ok && v != "" {
 			baseurl = v
 		}
 		if v, ok := env["local"].(bool); ok {
 			local = v
+		}
+		if v, ok := env["fingerprint"].(string); ok {
+			fingerprint = v
 		}
 		// Detect a browser-OAuth callback (?code=...) so the CMS bundle
 		// loads and exchanges the code even though no token exists yet.
@@ -297,19 +301,42 @@ func cmsLoaderScript(envProp any) string {
 			oauth = provider == "gitlab" && appID != "" && redirect != ""
 		}
 	}
+	// The build fingerprint versions the data.json URL: stable within one
+	// build (so the browser cache can serve it with no revalidation) but
+	// different after every rebuild or deploy.
+	dataURL := strings.TrimSuffix(baseurl, "/") + "/admin/data.json"
+	if fingerprint != "" {
+		dataURL += "?v=" + fingerprint
+	}
 	baseurlJSON, _ := json.Marshal(baseurl)
 	localJSON, _ := json.Marshal(local)
 	oauthJSON, _ := json.Marshal(oauth)
+	dataURLJSON, _ := json.Marshal(dataURL)
 	return "<script>\n" + `
 (function () {
   var BASE = ` + string(baseurlJSON) + `;
+  var DATA_URL = ` + string(dataURLJSON) + `;
+  window.plentiCmsDataUrl = DATA_URL;
   function url(path) {
     return BASE.replace(/\/?$/, "/") + path.replace(/^\//, "");
+  }
+  // Start the (large) CMS data download as early as possible so it overlaps
+  // the cms.js download. The URL carries the build fingerprint, so a cached
+  // copy is only ever reused within the same deploy.
+  function prefetchData() {
+    if (window.plentiCmsDataPromise) return;
+    window.plentiCmsDataPromise = fetch(DATA_URL, { cache: "force-cache" }).then(function (res) {
+      if (!res.ok) throw new Error("Failed to load CMS data (HTTP " + res.status + ")");
+      return res.json();
+    });
+    // Avoid unhandled-rejection noise if cms.js never arrives to consume it.
+    window.plentiCmsDataPromise.catch(function () {});
   }
   var loading = false;
   var ready = false;
   var queue = [];
   function loadCms(cb) {
+    prefetchData();
     if (ready) { if (cb) cb(); return; }
     if (cb) queue.push(cb);
     if (loading) return;
