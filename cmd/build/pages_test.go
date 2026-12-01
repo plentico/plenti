@@ -108,3 +108,40 @@ prop content;
 		t.Fatalf("ordinary content page did not receive the lightweight empty allContent default:\n%s", postPage)
 	}
 }
+func TestCMSLoaderScript(t *testing.T) {
+	env := map[string]any{
+		"baseurl": "/docs/",
+		"local":   false,
+		"cms": map[string]any{
+			"provider":     "gitlab",
+			"app_id":       "abc123",
+			"redirect_url": "https://example.com/docs/",
+		},
+	}
+	got := cmsLoaderScript(env)
+	for _, want := range []string{
+		`var BASE = "/docs/";`,
+		"loadCms",
+		"plenti:cms-auth",
+		// local=false, oauth=true: eager load on OAuth callback or stored token.
+		"if (false && !localStorage.getItem(\"plenti_cms_local_logout\"))",
+		"else if (true && /[?&]code=/.test(window.location.search))",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("cmsLoaderScript() output missing %q", want)
+		}
+	}
+}
+
+func TestCMSLoaderScriptDefaults(t *testing.T) {
+	got := cmsLoaderScript(map[string]any{})
+	for _, want := range []string{
+		`var BASE = "/";`,
+		// No cms config: never eager-load on ?code= alone.
+		"else if (false && /[?&]code=/.test(window.location.search))",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("cmsLoaderScript() output missing %q", want)
+		}
+	}
+}

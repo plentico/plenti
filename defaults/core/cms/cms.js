@@ -46,7 +46,157 @@
   /* ---------- Providers ---------- */
 
   function getToken() {
+    var oauth = readOAuthToken();
+    if (oauth && oauth.access_token) return oauth.access_token;
     return localStorage.getItem("plenti_cms_token") || "";
+  }
+
+  /* ---------- OAuth (authorization-code + PKCE, public client) ---------- */
+
+  // Returns the OAuth app config when the provider supports browser-based
+  // login and plenti.json supplies app_id + redirect_url, else null. Only
+  // GitLab is wired up for now: it supports secret-less PKCE clients and
+  // CORS on /oauth/token, so the whole flow can run in the browser. Other
+  // providers (and GitLab without an app_id) fall back to a manual token.
+  function oauthConfig() {
+    var cms = (state.data && state.data.env.cms) || {};
+    if ((cms.provider || "").toLowerCase() !== "gitlab") return null;
+    if (!cms.app_id || !cms.redirect_url) return null;
+    var host = "gitlab.com";
+    try { host = new URL(cms.repo || "https://gitlab.com").host; } catch (e) { /* keep default */ }
+    return { clientId: cms.app_id, redirectUrl: cms.redirect_url, host: host };
+  }
+
+  function readOAuthToken() {
+    try { return JSON.parse(localStorage.getItem("plenti_cms_oauth") || "null"); }
+    catch (e) { return null; }
+  }
+
+  function storeOAuthToken(res) {
+    // GitLab access tokens are short-lived (~2h); expire a minute early.
+    var expiresAt = Date.now() + (res.expires_in ? res.expires_in * 1000 : 2 * 60 * 60 * 1000) - 60000;
+    localStorage.setItem("plenti_cms_oauth", JSON.stringify({
+      access_token: res.access_token,
+      refresh_token: res.refresh_token || "",
+      expires_at: expiresAt
+    }));
+  }
+
+  function clearOAuthToken() {
+    localStorage.removeItem("plenti_cms_oauth");
+  }
+
+  function base64Url(buf) {
+    return btoa(String.fromCharCode.apply(null, new Uint8Array(buf)))
+      .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  }
+
+  function randomUrlSafe(bytes) {
+    var arr = new Uint8Array(bytes);
+    crypto.getRandomValues(arr);
+    return base64Url(arr);
+  }
+
+  // Redirects the editor to GitLab to authorize the OAuth app (PKCE, no
+  // client secret). GitLab returns to cms.redirect_url with ?code=...; see
+  // handleOAuthCallback.
+  function startOAuth(oauth) {
+    if (!window.crypto || !crypto.subtle) {
+      alert("OAuth login needs a secure (HTTPS) page. Remove app_id from plenti.json to use an access token instead.");
+      return;
+    }
+    var verifier = randomUrlSafe(48);
+    var csrf = randomUrlSafe(16);
+    crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)).then(function (buf) {
+      sessionStorage.setItem("plenti_cms_oauth_verifier", verifier);
+      sessionStorage.setItem("plenti_cms_oauth_state", csrf);
+      var params = new URLSearchParams({
+        client_id: oauth.clientId,
+        redirect_uri: oauth.redirectUrl,
+        response_type: "code",
+        scope: "api",
+        state: csrf,
+        code_challenge: base64Url(buf),
+        code_challenge_method: "S256"
+      });
+      window.location.href = "https://" + oauth.host + "/oauth/authorize?" + params.toString();
+    });
+  }
+
+  // Completes the OAuth flow when GitLab redirects back with ?code=...:
+  // verifies the CSRF state, exchanges the code for tokens, and scrubs the
+  // URL so the code can't be replayed or leaked. Runs during boot, after
+  // data.json is loaded.
+  function handleOAuthCallback() {
+    var oauth = oauthConfig();
+    if (!oauth) return Promise.resolve();
+    var params = new URLSearchParams(window.location.search);
+    var code = params.get("code");
+    if (!code) return Promise.resolve();
+    var verifier = sessionStorage.getItem("plenti_cms_oauth_verifier");
+    var csrf = sessionStorage.getItem("plenti_cms_oauth_state");
+    sessionStorage.removeItem("plenti_cms_oauth_verifier");
+    sessionStorage.removeItem("plenti_cms_oauth_state");
+    try { window.history.replaceState(null, "", window.location.pathname + window.location.hash); } catch (e) { /* ignore */ }
+    if (!verifier || !csrf || params.get("state") !== csrf) {
+      console.error("Plenti CMS: OAuth callback failed verification; please log in again.");
+      return Promise.resolve();
+    }
+    return fetch("https://" + oauth.host + "/oauth/token", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        client_id: oauth.clientId,
+        code: code,
+        grant_type: "authorization_code",
+        redirect_uri: oauth.redirectUrl,
+        code_verifier: verifier
+      })
+    }).then(function (res) {
+      if (!res.ok) throw new Error("token exchange failed (HTTP " + res.status + ")");
+      return res.json();
+    }).then(function (data) {
+      if (data.access_token) storeOAuthToken(data);
+    }).catch(function (err) {
+      console.error("Plenti CMS: OAuth login failed: " + err.message);
+    });
+  }
+
+  function refreshOAuthToken(oauth, stored) {
+    return fetch("https://" + oauth.host + "/oauth/token", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        client_id: oauth.clientId,
+        grant_type: "refresh_token",
+        refresh_token: stored.refresh_token
+      })
+    }).then(function (res) {
+      if (!res.ok) throw new Error("token refresh failed (HTTP " + res.status + ")");
+      return res.json();
+    }).then(function (data) {
+      if (data.access_token) storeOAuthToken(data);
+      else clearOAuthToken();
+    }).catch(function (err) {
+      console.error("Plenti CMS: " + err.message);
+      clearOAuthToken();
+    });
+  }
+
+  // Returns a usable access token, refreshing an expired OAuth token first.
+  function ensureToken() {
+    var oauth = oauthConfig();
+    var stored = readOAuthToken();
+    if (oauth && stored && stored.access_token) {
+      if (stored.expires_at && Date.now() >= stored.expires_at) {
+        if (stored.refresh_token) {
+          return refreshOAuthToken(oauth, stored).then(getToken);
+        }
+        clearOAuthToken();
+        return Promise.resolve("");
+      }
+    }
+    return Promise.resolve(getToken());
   }
 
   function commitLocal(commitList) {
@@ -161,9 +311,12 @@
     var cms = state.data.env.cms;
     var provider = (cms.provider || "local").toLowerCase();
     if (state.data.env.local || provider === "local") return commitLocal(commitList);
-    if (provider === "gitlab") return commitGitlab(commitList);
-    if (provider === "gitea" || provider === "forgejo") return commitGitea(commitList);
-    return Promise.reject(new Error("Unknown CMS provider: " + provider));
+    // Refresh an expired OAuth token before talking to the git host.
+    return ensureToken().then(function () {
+      if (provider === "gitlab") return commitGitlab(commitList);
+      if (provider === "gitea" || provider === "forgejo") return commitGitea(commitList);
+      return Promise.reject(new Error("Unknown CMS provider: " + provider));
+    });
   }
 
   /* ---------- Editor fields ---------- */
@@ -468,12 +621,21 @@
     return (cms.provider || "local").toLowerCase();
   }
 
+  // Local dev (`plenti serve` sets env.local) forces the local provider for
+  // commits, so no credentials are needed there regardless of the provider
+  // configured in plenti.json.
+  function localDev() {
+    return !!(state.data && state.data.env.local);
+  }
+
   function isAuthenticated() {
     // The local provider needs no credentials, but only works against the
-    // dev server (which sets env.local). An explicit local logout is
-    // remembered in localStorage so it survives page reloads.
-    if (currentProvider() === "local") {
-      return !!(state.data && state.data.env.local) && !localStorage.getItem("plenti_cms_local_logout");
+    // dev server (which sets env.local). Local dev grants access regardless
+    // of the configured provider for the same reason (see localDev). An
+    // explicit local logout is remembered in localStorage so it survives
+    // page reloads.
+    if (currentProvider() === "local" || localDev()) {
+      return localDev() && !localStorage.getItem("plenti_cms_local_logout");
     }
     return !!getToken();
   }
@@ -501,8 +663,13 @@
 
   function login() {
     var provider = currentProvider();
-    if (provider === "local") {
+    if (provider === "local" || localDev()) {
       localStorage.removeItem("plenti_cms_local_logout");
+    } else if (oauthConfig()) {
+      // Browser-based OAuth (PKCE); the page redirects away to GitLab and
+      // returns with ?code=..., handled by handleOAuthCallback on boot.
+      startOAuth(oauthConfig());
+      return;
     } else {
       var token = prompt("Enter a personal access token for " + provider + " (stored in this browser):");
       if (token) localStorage.setItem("plenti_cms_token", token);
@@ -512,15 +679,27 @@
 
   function logout() {
     localStorage.removeItem("plenti_cms_token");
-    if (currentProvider() === "local") localStorage.setItem("plenti_cms_local_logout", "1");
+    clearOAuthToken();
+    if (currentProvider() === "local" || localDev()) localStorage.setItem("plenti_cms_local_logout", "1");
     publishUser();
   }
 
   /* ---------- Boot ---------- */
 
+  // Resolve a core asset URL against the site's baseurl so the CMS works
+  // when the site is deployed under a subpath (e.g. example.com/site/).
+  function cmsUrl(path) {
+    var base = "/";
+    try {
+      var env = window.Pattr && window.Pattr.data && window.Pattr.data.env;
+      if (env && env.baseurl) base = env.baseurl;
+    } catch (e) { /* Pattr not hydrated yet */ }
+    return base.replace(/\/?$/, "/") + path.replace(/^\//, "");
+  }
+
   function loadData() {
     if (state.data) return Promise.resolve(state.data);
-    return fetch("/admin/data.json")
+    return fetch(cmsUrl("/admin/data.json"))
       .then(function (res) { return res.json(); })
       .then(function (data) {
         state.data = data;
@@ -2417,7 +2596,7 @@
   }
 
   function boot() {
-    loadData().then(function () {
+    loadData().then(handleOAuthCallback).then(function () {
       restoreDraft();
       publishUser();
     }).catch(function (err) {

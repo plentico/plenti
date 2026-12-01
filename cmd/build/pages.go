@@ -253,6 +253,7 @@ func renderPage(rootLayout string, props map[string]any) (string, error) {
 	if strings.TrimSpace(script) != "" {
 		bodyInject.WriteString("<script>\n" + script + "\n</script>\n")
 	}
+	bodyInject.WriteString(cmsLoaderScript(props["env"]))
 
 	html := markup
 	if headInject.Len() > 0 {
@@ -266,4 +267,88 @@ func renderPage(rootLayout string, props map[string]any) (string, error) {
 		html += bodyInject.String()
 	}
 	return html, nil
+}
+
+// cmsLoaderScript emits an inline stub for the magic `user` value that
+// lazy-loads the CMS bundle (core/cms/cms.js + core/cms/cms.css) the first
+// time a visitor logs in, so anonymous readers never download the editor
+// assets or /admin/data.json. The bundle is loaded eagerly for returning
+// editors (token in localStorage), for local dev (where access is granted
+// implicitly), and on a browser-OAuth callback (?code=...) so the code can
+// be exchanged for a token. cms.js publishes the real `user` over this
+// stub once it is loaded (see publishUser).
+func cmsLoaderScript(envProp any) string {
+	baseurl := "/"
+	local := false
+	oauth := false
+	if env, ok := envProp.(map[string]any); ok {
+		if v, ok := env["baseurl"].(string); ok && v != "" {
+			baseurl = v
+		}
+		if v, ok := env["local"].(bool); ok {
+			local = v
+		}
+		// Detect a browser-OAuth callback (?code=...) so the CMS bundle
+		// loads and exchanges the code even though no token exists yet.
+		if cms, ok := env["cms"].(map[string]any); ok {
+			provider, _ := cms["provider"].(string)
+			appID, _ := cms["app_id"].(string)
+			redirect, _ := cms["redirect_url"].(string)
+			oauth = provider == "gitlab" && appID != "" && redirect != ""
+		}
+	}
+	baseurlJSON, _ := json.Marshal(baseurl)
+	localJSON, _ := json.Marshal(local)
+	oauthJSON, _ := json.Marshal(oauth)
+	return "<script>\n" + `
+(function () {
+  var BASE = ` + string(baseurlJSON) + `;
+  function url(path) {
+    return BASE.replace(/\/?$/, "/") + path.replace(/^\//, "");
+  }
+  var loading = false;
+  var ready = false;
+  var queue = [];
+  function loadCms(cb) {
+    if (ready) { if (cb) cb(); return; }
+    if (cb) queue.push(cb);
+    if (loading) return;
+    loading = true;
+    var link = document.createElement("link");
+    link.rel = "stylesheet";
+    link.href = url("/core/cms/cms.css");
+    document.head.appendChild(link);
+    var script = document.createElement("script");
+    script.src = url("/core/cms/cms.js");
+    script.onload = function () {
+      ready = true;
+      queue.forEach(function (cb) { cb(); });
+      queue = [];
+    };
+    document.head.appendChild(script);
+  }
+  var stub = {
+    loggedIn: false,
+    provider: "",
+    login: function () {
+      loadCms(function () {
+        // cms.js publishes the real user once its data is loaded; wait
+        // for that signal before prompting for credentials (returning
+        // editors with a stored token are already authenticated).
+        window.addEventListener("plenti:cms-auth", function () {
+          if (window.user && !window.user.loggedIn) window.user.login();
+        }, { once: true });
+      });
+    },
+    logout: function () {}
+  };
+  window.user = stub;
+  if (window.Pattr && window.Pattr.data) {
+    try { window.Pattr.data.user = stub; } catch (e) { /* scope is read-only */ }
+  }
+  if (` + string(localJSON) + ` && !localStorage.getItem("plenti_cms_local_logout")) loadCms();
+  else if (` + string(oauthJSON) + ` && /[?&]code=/.test(window.location.search)) loadCms();
+  else if (localStorage.getItem("plenti_cms_token") || localStorage.getItem("plenti_cms_oauth")) loadCms();
+})();
+` + "</script>\n"
 }
