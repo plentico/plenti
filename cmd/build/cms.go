@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"time"
 
@@ -116,9 +117,18 @@ func writeCmsData(buildPath string, siteConfig readers.SiteConfig, allContent []
 	}
 	for i, item := range allContent {
 		data.Content[i].ContentNode = item
-		if source, err := os.ReadFile(filepath.Join(contentDir, filepath.FromSlash(item.FilePath))); err == nil && json.Valid(source) {
-			data.Content[i].SourceFields = json.RawMessage(source)
+		source, err := os.ReadFile(filepath.Join(contentDir, filepath.FromSlash(item.FilePath)))
+		if err != nil || !json.Valid(source) {
+			continue
 		}
+		// Skip sourceFields when it's identical to the parsed fields.
+		// The CMS falls back to fields, and the source file's
+		// key order is already preserved via fieldOrder.
+		var parsed any
+		if jsonErr := json.Unmarshal(source, &parsed); jsonErr == nil && reflect.DeepEqual(parsed, item.Fields) {
+			continue
+		}
+		data.Content[i].SourceFields = json.RawMessage(source)
 	}
 
 	filepath.WalkDir(contentDir, func(path string, d fs.DirEntry, err error) error {
