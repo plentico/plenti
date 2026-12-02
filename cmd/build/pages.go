@@ -80,8 +80,18 @@ func Pages(buildPath string, siteConfig readers.SiteConfig, allContent []Content
 	env := getEnvProps(siteConfig)
 	envMap := structToMap(env)
 	allContentProps := contentToMaps(allContent)
-	externalAllContent := pico.NewExternalProp(allContentProps, "/core/allContent.json")
-	allContentWritten := false
+	allContentSource := "/core/allContent.json"
+	if siteConfig.Fingerprint != "" {
+		allContentSource += "?v=" + siteConfig.Fingerprint
+	}
+	externalAllContent := pico.NewExternalProp(allContentProps, allContentSource)
+	// The shared content payload is always written, even when no page
+	// declares allContent: the CMS uses it for the editor, and pages that
+	// do declare the prop then fetch the same URL instead of downloading
+	// the full content list twice.
+	if err := writeAllContent(buildPath, allContentProps); err != nil {
+		return err
+	}
 
 	pageCounter := 0
 	for _, node := range allContent {
@@ -105,12 +115,6 @@ func Pages(buildPath string, siteConfig readers.SiteConfig, allContent []Content
 		pager := paginationForNode(siteConfig, node)
 		if pager.variable != "" || templateUsesAllContent(contentLayout) {
 			props["allContent"] = externalAllContent
-			if !allContentWritten {
-				if err := writeAllContent(buildPath, allContentProps); err != nil {
-					return err
-				}
-				allContentWritten = true
-			}
 		}
 		if pager.variable != "" {
 			value := pico.Eval(contentLayout, props, pager.variable)
@@ -155,11 +159,6 @@ func Pages(buildPath string, siteConfig readers.SiteConfig, allContent []Content
 		}
 		if templateUsesAllContent(notFoundLayout) {
 			props["allContent"] = externalAllContent
-			if !allContentWritten {
-				if err := writeAllContent(buildPath, allContentProps); err != nil {
-					return err
-				}
-			}
 		}
 		pageHTML, err := renderPage(rootLayout, props)
 		if err != nil {
@@ -308,29 +307,51 @@ func cmsLoaderScript(envProp any) string {
 	if fingerprint != "" {
 		dataURL += "?v=" + fingerprint
 	}
+	contentURL := strings.TrimSuffix(baseurl, "/") + "/core/allContent.json"
+	if fingerprint != "" {
+		contentURL += "?v=" + fingerprint
+	}
 	baseurlJSON, _ := json.Marshal(baseurl)
 	localJSON, _ := json.Marshal(local)
 	oauthJSON, _ := json.Marshal(oauth)
 	dataURLJSON, _ := json.Marshal(dataURL)
+	contentURLJSON, _ := json.Marshal(contentURL)
 	return "<script>\n" + `
 (function () {
   var BASE = ` + string(baseurlJSON) + `;
   var DATA_URL = ` + string(dataURLJSON) + `;
+  var CONTENT_URL = ` + string(contentURLJSON) + `;
   window.plentiCmsDataUrl = DATA_URL;
+  window.plentiCmsContentUrl = CONTENT_URL;
   function url(path) {
     return BASE.replace(/\/?$/, "/") + path.replace(/^\//, "");
   }
-  // Start the (large) CMS data download as early as possible so it overlaps
-  // the cms.js download. The URL carries the build fingerprint, so a cached
-  // copy is only ever reused within the same deploy.
+  // Pages whose layout declares the allContent prop already fetch the
+  // content payload for rendering (Pattr external prop), so the CMS reuses
+  // that copy instead of prefetching a duplicate download.
+  var extPropsEl = document.querySelector("[p-external-props]");
+  var PAGE_HAS_ALL_CONTENT = !!(extPropsEl && (extPropsEl.getAttribute("p-external-props") || "").indexOf("allContent") !== -1);
+  // Start the CMS downloads as early as possible so they overlap the cms.js
+  // download. The URLs carry the build fingerprint, so a cached copy is
+  // only ever reused within the same deploy. The small metadata payload
+  // (needed to mount the admin bar) is fetched first; the large content
+  // list follows in the background.
   function prefetchData() {
-    if (window.plentiCmsDataPromise) return;
-    window.plentiCmsDataPromise = fetch(DATA_URL, { cache: "force-cache" }).then(function (res) {
-      if (!res.ok) throw new Error("Failed to load CMS data (HTTP " + res.status + ")");
-      return res.json();
-    });
-    // Avoid unhandled-rejection noise if cms.js never arrives to consume it.
-    window.plentiCmsDataPromise.catch(function () {});
+    if (!window.plentiCmsDataPromise) {
+      window.plentiCmsDataPromise = fetch(DATA_URL, { cache: "force-cache" }).then(function (res) {
+        if (!res.ok) throw new Error("Failed to load CMS data (HTTP " + res.status + ")");
+        return res.json();
+      });
+      // Avoid unhandled-rejection noise if cms.js never arrives to consume it.
+      window.plentiCmsDataPromise.catch(function () {});
+    }
+    if (!PAGE_HAS_ALL_CONTENT && !window.plentiCmsContentPromise) {
+      window.plentiCmsContentPromise = fetch(CONTENT_URL, { cache: "force-cache" }).then(function (res) {
+        if (!res.ok) throw new Error("Failed to load CMS content (HTTP " + res.status + ")");
+        return res.json();
+      });
+      window.plentiCmsContentPromise.catch(function () {});
+    }
   }
   var loading = false;
   var ready = false;

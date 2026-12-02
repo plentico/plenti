@@ -7,7 +7,9 @@
   var IMAGE_EXTS = [".jpg", ".jpeg", ".png", ".webp", ".gif", ".svg", ".avif", ".apng"];
 
   var state = {
-    data: null,        // payload from data.json
+    data: null,        // metadata payload from data.json
+    contentReady: null, // promise resolving once content nodes are merged into data.content
+    contentLoaded: false, // true once data.content holds the shared content nodes
     trayItem: null,    // data.content node for the page shown in the tray
     pendingFilename: null, // staged filename change, applied on Save
     trayFields: null,  // working copy of the tray's field values
@@ -707,6 +709,11 @@
     return dataPromise
       .then(function (data) {
         state.data = data;
+        // Content nodes live in the shared allContent.json payload (the
+        // same file pages with the allContent prop use). Load them in the
+        // background so the admin bar mounts without waiting for the large
+        // download; editor paths await state.contentReady.
+        state.contentReady = ensureContent();
         // In local dev, /plenti-media lists files on disk so the library
         // reflects uploads made after the last build. Silently ignored
         // elsewhere (endpoint only exists under `plenti serve`).
@@ -727,6 +734,59 @@
         }
         return data;
       });
+  }
+
+  // ensureContent loads the shared content nodes exactly once, merges them
+  // into state.data.content, and readies the tray. The loader stub
+  // prefetches the file in the background, and pages that render with the
+  // allContent prop already hold the nodes in Pattr — both are reused here
+  // so the payload is never downloaded twice.
+  function ensureContent() {
+    if (state.contentReady) return state.contentReady;
+    var contentPromise;
+    try {
+      var hydrated = window.Pattr && window.Pattr.data && window.Pattr.data.allContent;
+      if (Array.isArray(hydrated) && hydrated.length) contentPromise = Promise.resolve(hydrated);
+    } catch (e) { /* Pattr not hydrated yet */ }
+    if (!contentPromise) {
+      contentPromise = window.plentiCmsContentPromise ||
+        fetch(window.plentiCmsContentUrl || cmsUrl("/core/allContent.json"))
+          .then(function (res) {
+            if (!res.ok) throw new Error("Failed to load content (HTTP " + res.status + ")");
+            return res.json();
+          });
+    }
+    state.contentReady = contentPromise
+      .then(function (content) {
+        // Preserve drafts (pendingCreate items) that were pushed before
+        // the download finished.
+        var drafts = (state.data.content || []).filter(function (item) { return item.pendingCreate; });
+        state.data.content = (Array.isArray(content) ? content : []).concat(drafts);
+        state.contentLoaded = true;
+        // The admin bar can mount before content arrives; resolve the
+        // current page's node as soon as the nodes are available, unless
+        // a draft already claimed the tray or the tray is open.
+        if (!state.trayOpen && document.querySelector(".plenti-admin-bar")) {
+          prepareTrayItem();
+        }
+        return content;
+      })
+      .catch(function (err) {
+        // Allow a retry instead of caching the failure forever.
+        state.contentReady = null;
+        throw err;
+      });
+    return state.contentReady;
+  }
+
+  // prepareTrayItem resolves the content node backing the current page and
+  // initializes the editable field copy. Safe to call repeatedly: an
+  // existing trayItem (and its unsaved edits) is never clobbered.
+  function prepareTrayItem() {
+    if (!state.trayItem) {
+      state.trayItem = currentPageItem();
+      state.trayFields = JSON.parse(JSON.stringify(orderedFields(state.trayItem || { fields: {} })));
+    }
   }
 
   /* ---------- Inline admin bar (embedded CMS) ---------- */
@@ -2548,11 +2608,30 @@
       h("span", { class: "plenti-admin-brand" }, ["Plenti"]),
       h("button", {
         class: "plenti-btn plenti-edit-toggle",
-        onclick: function () { setTrayOpen(!state.trayOpen); }
+        onclick: function () {
+          if (state.trayOpen) { setTrayOpen(false); return; }
+          if (!state.contentLoaded) statusEl.textContent = "Loading content…";
+          ensureContent().then(function () {
+            statusEl.textContent = "";
+            prepareTrayItem();
+            setTrayOpen(true);
+          }).catch(function (err) {
+            statusEl.textContent = "Could not load content: " + err.message;
+          });
+        }
       }, [icon("edit"), h("span", { class: "plenti-label" }, ["Edit"])]),
       h("button", {
         class: "plenti-btn plenti-content-toggle",
-        onclick: function () { openContentModal(); }
+        onclick: function () {
+          if (state.contentLoaded) { openContentModal(); return; }
+          statusEl.textContent = "Loading content…";
+          ensureContent().then(function () {
+            statusEl.textContent = "";
+            openContentModal();
+          }).catch(function (err) {
+            statusEl.textContent = "Could not load content: " + err.message;
+          });
+        }
       }, [icon("file"), h("span", { class: "plenti-label" }, ["Content"])]),
       h("button", {
         class: "plenti-btn plenti-media-toggle",
@@ -2594,8 +2673,15 @@
     syncBodyClasses();
     if (!el.querySelector(".plenti-admin-bar")) {
       mountAdminBar(el);
-      // Keep the tray open across page navigation, including content browser links.
-      if (sessionStorage.getItem("plenti_cms_open_tray")) setTrayOpen(true);
+      // Keep the tray open across page navigation, including content
+      // browser links. Content nodes load lazily now, so wait for them
+      // before reopening the tray.
+      if (sessionStorage.getItem("plenti_cms_open_tray")) {
+        ensureContent().then(function () {
+          prepareTrayItem();
+          setTrayOpen(true);
+        });
+      }
     }
   }
 

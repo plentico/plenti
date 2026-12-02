@@ -6,7 +6,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"time"
 
@@ -17,7 +16,7 @@ import (
 // Cms builds the admin CMS into the public build directory. Core files are
 // embedded, but users can override any of them by ejecting to core/ in their
 // project (see `plenti eject`).
-func Cms(buildPath string, siteConfig readers.SiteConfig, allContent []ContentNode, mediaIndex []string) error {
+func Cms(buildPath string, siteConfig readers.SiteConfig, mediaIndex []string) error {
 
 	defer Benchmark(time.Now(), "Building CMS")
 
@@ -66,8 +65,12 @@ func Cms(buildPath string, siteConfig readers.SiteConfig, allContent []ContentNo
 	// /admin page anymore. Remove the shell template from the build output.
 	os.Remove(filepath.Join(coreDest, "cms", "admin.pico"))
 
-	// Write the data payload the CMS editor consumes (content, schemas, env).
-	if err := writeCmsData(buildPath, siteConfig, allContent, mediaIndex); err != nil {
+	// Write the data payload the CMS editor consumes (schemas, env, media).
+	// The content nodes are served separately from /core/allContent.json
+	// (the same file pages with the allContent prop use), so this payload
+	// stays small and the admin bar can mount without downloading the
+	// full content list.
+	if err := writeCmsData(buildPath, siteConfig, mediaIndex); err != nil {
 		return err
 	}
 
@@ -83,14 +86,10 @@ func Cms(buildPath string, siteConfig readers.SiteConfig, allContent []ContentNo
 }
 
 // cmsData is the payload served to the CMS editor at /admin/data.json.
-type cmsContentNode struct {
-	ContentNode
-	SourceFields json.RawMessage `json:"sourceFields,omitempty"`
-}
-
+// Content nodes are not included: cms.js loads them lazily from
+// /core/allContent.json so this file stays tiny and cache-friendly.
 type cmsData struct {
 	Env               envProps                   `json:"env"`
-	Content           []cmsContentNode           `json:"content"`
 	Schemas           map[string]map[string]any  `json:"schemas"`
 	Defaults          map[string]json.RawMessage `json:"defaults"`
 	Components        map[string]json.RawMessage `json:"components"`
@@ -99,7 +98,7 @@ type cmsData struct {
 	Media             []string                   `json:"media"`
 }
 
-func writeCmsData(buildPath string, siteConfig readers.SiteConfig, allContent []ContentNode, mediaIndex []string) error {
+func writeCmsData(buildPath string, siteConfig readers.SiteConfig, mediaIndex []string) error {
 	contentDir := "content"
 	if themeTmpDir != "" {
 		contentDir = filepath.Join(themeTmpDir, "content")
@@ -107,28 +106,12 @@ func writeCmsData(buildPath string, siteConfig readers.SiteConfig, allContent []
 
 	data := cmsData{
 		Env:               getEnvProps(siteConfig),
-		Content:           make([]cmsContentNode, len(allContent)),
 		Schemas:           map[string]map[string]any{},
 		Defaults:          map[string]json.RawMessage{},
 		Components:        map[string]json.RawMessage{},
 		ComponentSchemas:  map[string]map[string]any{},
 		ComponentPreviews: map[string]string{},
 		Media:             mediaIndex,
-	}
-	for i, item := range allContent {
-		data.Content[i].ContentNode = item
-		source, err := os.ReadFile(filepath.Join(contentDir, filepath.FromSlash(item.FilePath)))
-		if err != nil || !json.Valid(source) {
-			continue
-		}
-		// Skip sourceFields when it's identical to the parsed fields.
-		// The CMS falls back to fields, and the source file's
-		// key order is already preserved via fieldOrder.
-		var parsed any
-		if jsonErr := json.Unmarshal(source, &parsed); jsonErr == nil && reflect.DeepEqual(parsed, item.Fields) {
-			continue
-		}
-		data.Content[i].SourceFields = json.RawMessage(source)
 	}
 
 	filepath.WalkDir(contentDir, func(path string, d fs.DirEntry, err error) error {

@@ -40,7 +40,7 @@ func TestWriteCmsDataLoadsCollectionAndSingleTypeMetadata(t *testing.T) {
 	}
 
 	buildDir := filepath.Join(projectDir, "public")
-	if err := writeCmsData(buildDir, readers.SiteConfig{}, nil, nil); err != nil {
+	if err := writeCmsData(buildDir, readers.SiteConfig{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	fileBytes, err := os.ReadFile(filepath.Join(buildDir, "admin", "data.json"))

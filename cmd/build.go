@@ -143,7 +143,7 @@ func Build() error {
 	}
 
 	// Build the CMS admin into the public dir.
-	err = build.Cms(buildPath, siteConfig, allContent, mediaIndex)
+	err = build.Cms(buildPath, siteConfig, mediaIndex)
 	if err != nil {
 		log.Fatal("\nError in Cms build step", err)
 	}
