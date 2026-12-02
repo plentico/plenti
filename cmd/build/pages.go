@@ -356,6 +356,7 @@ func cmsLoaderScript(envProp any) string {
   var loading = false;
   var ready = false;
   var queue = [];
+  var loginRequested = false;
   function loadCms(cb) {
     prefetchData();
     if (ready) { if (cb) cb(); return; }
@@ -379,14 +380,26 @@ func cmsLoaderScript(envProp any) string {
     loggedIn: false,
     provider: "",
     login: function () {
-      loadCms(function () {
-        // cms.js publishes the real user once its data is loaded; wait
-        // for that signal before prompting for credentials (returning
-        // editors with a stored token are already authenticated).
-        window.addEventListener("plenti:cms-auth", function () {
-          if (window.user && !window.user.loggedIn) window.user.login();
-        }, { once: true });
-      });
+      if (loginRequested) return;
+      loginRequested = true;
+      // cms.js publishes the real user once its data is loaded and then
+      // dispatches plenti:cms-auth. Listen BEFORE loading the bundle: with
+      // the data prefetch in flight the auth event can fire (in microtasks
+      // right after the script evaluates) before the script's load callback
+      // runs, so attaching the listener there would miss it and swallow the
+      // first click.
+      var begun = false;
+      var beginLogin = function () {
+        if (begun) return;
+        if (window.user && window.user !== stub && !window.user.loggedIn) {
+          begun = true;
+          window.user.login();
+        }
+      };
+      window.addEventListener("plenti:cms-auth", beginLogin, { once: true });
+      // If the bundle was already loaded and published the real user before
+      // this click, the event is long gone; check again once loadCms settles.
+      loadCms(beginLogin);
     },
     logout: function () {}
   };

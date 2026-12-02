@@ -152,6 +152,27 @@ func TestCMSLoaderScript(t *testing.T) {
 	}
 }
 
+// TestCMSLoaderScriptLoginRace guards the first-click login flow: the stub
+// must listen for plenti:cms-auth BEFORE loading the CMS bundle. With the
+// data.json prefetch in flight, cms.js can publish the real user (and
+// dispatch the event) in microtasks right after the script evaluates —
+// before the script's load callback runs — so a listener attached there
+// misses it and swallows the first click.
+func TestCMSLoaderScriptLoginRace(t *testing.T) {
+	got := cmsLoaderScript(map[string]any{})
+	listen := strings.Index(got, `window.addEventListener("plenti:cms-auth", beginLogin, { once: true })`)
+	load := strings.Index(got, "loadCms(beginLogin)")
+	if listen == -1 || load == -1 {
+		t.Fatalf("cmsLoaderScript() missing listener/load pair (listen=%d, load=%d)", listen, load)
+	}
+	if listen > load {
+		t.Errorf("plenti:cms-auth listener must be registered before loadCms (listen=%d, load=%d)", listen, load)
+	}
+	if !strings.Contains(got, "if (loginRequested) return;") {
+		t.Errorf("cmsLoaderScript() stub login is not guarded against duplicate clicks")
+	}
+}
+
 func TestCMSLoaderScriptDefaults(t *testing.T) {
 	got := cmsLoaderScript(map[string]any{})
 	for _, want := range []string{
