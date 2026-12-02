@@ -134,8 +134,17 @@ func writeCmsData(buildPath string, siteConfig readers.SiteConfig, mediaIndex []
 				data.Components[componentName] = json.RawMessage(fileBytes)
 				var props map[string]any
 				if json.Unmarshal(fileBytes, &props) == nil {
+					if fields, ok := props["fields"].(map[string]any); ok {
+						for key, value := range fields {
+							props[key] = value
+						}
+					}
 					props["env"] = structToMap(data.Env)
-					props["content"] = props
+					contentProps := make(map[string]any, len(props))
+					for key, value := range props {
+						contentProps[key] = value
+					}
+					props["content"] = contentProps
 					layout := filepath.Join(getLayoutsDir(), "components", componentName+".pico")
 					if _, err := os.Stat(layout); err == nil {
 						if preview, renderErr := renderPage(layout, props); renderErr == nil {

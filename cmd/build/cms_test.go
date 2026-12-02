@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/plentico/plenti/readers"
@@ -81,5 +82,54 @@ func TestWriteCmsDataLoadsCollectionAndSingleTypeMetadata(t *testing.T) {
 	}
 	if component["label"] != "Learn more" || data.ComponentSchemas["cta"]["label"] == nil {
 		t.Error("component defaults and field types were not included in the CMS payload")
+	}
+}
+
+func TestWriteCmsDataRendersComponentPreviewsWithoutRecursiveContent(t *testing.T) {
+	projectDir := t.TempDir()
+	previousDir, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(projectDir); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chdir(previousDir) })
+
+	files := map[string]string{
+		"content/_components/cta/_defaults.json": `{"name":"cta","fields":{"label":"Learn more"}}`,
+		"layouts/components/cta.pico": `---
+prop label;
+prop content;
+---
+<section data-label="{content.fields.label}"><h1>{label}</h1></section>`,
+	}
+	for name, body := range files {
+		if err := os.MkdirAll(filepath.Dir(name), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(name, []byte(body), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	buildDir := filepath.Join(projectDir, "public")
+	if err := writeCmsData(buildDir, readers.SiteConfig{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	fileBytes, err := os.ReadFile(filepath.Join(buildDir, "admin", "data.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var data cmsData
+	if err := json.Unmarshal(fileBytes, &data); err != nil {
+		t.Fatal(err)
+	}
+
+	preview := data.ComponentPreviews["cta"]
+	for _, expected := range []string{`data-label="Learn more"`, ">Learn more</h1>"} {
+		if !strings.Contains(preview, expected) {
+			t.Errorf("component preview does not contain %q:\n%s", expected, preview)
+		}
 	}
 }
