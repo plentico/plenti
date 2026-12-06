@@ -102,8 +102,11 @@ async function scenario(reactiveBody, trayOpen = false) {
         sessionStorage: localStorage,
         CustomEvent: class {},
         fetch: async url => {
-            assert.equal(url, '/admin/data.json');
-            return { json: async () => ({ env: { local: true, cms: { provider: 'local' } }, content: [] }) };
+            if (url === '/admin/data.json') {
+                return { json: async () => ({ env: { local: true, cms: { provider: 'local' } }, content: [] }) };
+            }
+            assert.equal(url, '/core/allContent.json');
+            return { ok: true, json: async () => [] };
         },
         console, URL, setTimeout, clearTimeout,
     };
