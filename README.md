@@ -136,7 +136,33 @@ Fields are inferred from their JSON value when possible (`text`, `number`, `bool
 
 **References:** `reference` stores one result and `references` stores an array. `types` restricts content types; omit it to include all types. `search` lists dot-separated properties searched by the input, for example `"fields.title"` or `"path"`. `result` determines the stored value: `"path"` (the default), a dot-separated property such as `"fields.title"`, or `"*"` for the complete content node.
 
-**Components:** `component` stores a component object. `allowed` lists directories under `content/_components/`. Selecting one copies its `_defaults.json`; its `_fieldtypes.json` controls the nested inputs. The selected component name is saved in `_component`.
+**Components:** `component` stores either one component object or an array of components. `allowed` lists directories under `content/_components/`. Selecting one copies its `_defaults.json`; its `_fieldtypes.json` controls the nested inputs. Components with a `fields` object are stored as `{ "name": "...", "fields": { ... } }`; the legacy flat `{ "_component": "...", ... }` structure is also supported.
+
+For example, this page schema enables a repeatable component list:
+
+```json
+{
+  "components": {
+    "type": "component",
+    "options": {
+      "allowed": ["hero", "intro", "text_block", "cta"]
+    }
+  }
+}
+```
+
+Its content can use the wrapped component structure:
+
+```json
+{
+  "components": [
+    { "name": "hero", "fields": { "headline": "Welcome" } },
+    { "name": "cta", "fields": { "label": "Learn more" } }
+  ]
+}
+```
+
+For a single component, use a singular field name such as `"component"` with the same `type` and `allowed` options.
 
 **Other types:** `id` is read-only and generated automatically for new drafts when no default is supplied. `list_text` is a comma-separated input that stores an array of strings. `number` stores a number (or `null` when cleared), and `boolean` stores `true` or `false`. Nested object field types can be declared with dot-separated keys such as `"seo.title"`.
 

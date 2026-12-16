@@ -413,20 +413,61 @@
     return h("div", { class: "plenti-rich-text" }, [h("div", { class: "plenti-rich-toolbar" }, buttons), editor]);
   }
 
+  function componentDefaults(name, wrapped) {
+    var defaults = JSON.parse(JSON.stringify((state.data.components || {})[name] || {}));
+    if (wrapped || isPlainObject(defaults.fields)) return { name: name, fields: isPlainObject(defaults.fields) ? defaults.fields : {} };
+    defaults._component = name;
+    return defaults;
+  }
+
+  function rerenderComponentTray() {
+    return renderTray(document.querySelector(".plenti-admin-tray"), document.querySelector(".plenti-admin-status"));
+  }
+
+  function componentArrayInput(values, onChange, schema, path) {
+    var options = fieldOptions(schema, path, path);
+    var allowed = options.allowed || [];
+    var list = h("div", { class: "plenti-array-items" });
+    values.forEach(function (value, index) {
+      var controls = h("div", { class: "plenti-array-controls" }, [
+        h("button", { type: "button", class: "plenti-array-move", title: "Move up", disabled: index === 0, onclick: function () { var next = values.slice(); next.splice(index - 1, 0, next.splice(index, 1)[0]); onChange(next); rerenderComponentTray(); } }, ["↑"]),
+        h("button", { type: "button", class: "plenti-array-move", title: "Move down", disabled: index === values.length - 1, onclick: function () { var next = values.slice(); next.splice(index + 1, 0, next.splice(index, 1)[0]); onChange(next); rerenderComponentTray(); } }, ["↓"]),
+        h("button", { type: "button", class: "plenti-array-delete", title: "Delete component", onclick: function () { var next = values.slice(); next.splice(index, 1); onChange(next); rerenderComponentTray(); } }, [icon("delete")])
+      ]);
+      list.appendChild(h("div", { class: "plenti-array-item plenti-array-object" }, [
+        h("div", { class: "plenti-array-item-header" }, [h("span", { class: "plenti-array-item-title" }, [value && (value.name || value._component) || "Component"]), controls]),
+        componentInput(value, function (next) { values[index] = next; onChange(values); }, schema, path)
+      ]));
+    });
+    var selected = allowed[0] || "";
+    var select = h("select", { class: "plenti-array-add-select", disabled: options.disabled, onchange: function (e) { selected = e.target.value; } },
+      allowed.map(function (name) { return h("option", { value: name }, [name]); }));
+    return h("div", { class: "plenti-component-array" }, [list, h("div", { class: "plenti-array-add" }, [select,
+      h("button", { type: "button", class: "plenti-array-add-button", disabled: options.disabled || !allowed.length, onclick: function () {
+        if (!selected) return;
+        var defaults = (state.data.components || {})[selected];
+        values.push(componentDefaults(selected, isPlainObject(defaults) && isPlainObject(defaults.fields)));
+        onChange(values); rerenderComponentTray();
+      } }, ["+ Add component"])
+    ])]);
+  }
+
   function componentInput(value, onChange, schema, path) {
-    var allowed = fieldOptions(schema, path, path).allowed || [];
-    var components = state.data.components || {};
+    if (Array.isArray(value)) return componentArrayInput(value, onChange, schema, path);
+    var options = fieldOptions(schema, path, path);
+    var allowed = options.allowed || [];
     var componentSchemas = state.data.componentSchemas || {};
-    var selected = value && value._component || "";
-    var select = h("select", { disabled: fieldOptions(schema, path, path).disabled, onchange: function (e) { selected = e.target.value; var next = JSON.parse(JSON.stringify(components[selected] || {})); if (selected) next._component = selected; onChange(next); renderTray(document.querySelector(".plenti-admin-tray"), document.querySelector(".plenti-admin-status")); } }, [
+    var wrapped = isPlainObject(value) && Object.prototype.hasOwnProperty.call(value, "name");
+    var selected = value && (wrapped ? value.name : value._component) || "";
+    var select = h("select", { disabled: options.disabled, onchange: function (e) { selected = e.target.value; onChange(componentDefaults(selected, wrapped)); rerenderComponentTray(); } }, [
       h("option", { value: "" }, ["Choose a component"])
     ].concat(allowed.map(function (name) { return h("option", { value: name, selected: name === selected ? "selected" : null }, [name]); })));
-    var values = value || {};
+    var values = wrapped ? (value.fields || {}) : (value || {});
     var componentSchema = componentSchemas[selected] || {};
     var body = h("div", { class: "plenti-component-fields" });
     Object.keys(values).forEach(function (key) {
       if (key === "_component") return;
-      body.appendChild(h("div", { class: "plenti-field" }, [h("label", { hidden: schemaType(componentSchema, key, values[key], key) === "group" ? "hidden" : null }, [fieldLabel(componentSchema, key)]), fieldInput(key, schemaType(componentSchema, key, values[key], key), values[key], function (next) { values[key] = next; onChange(values); }, componentSchema, key)]));
+      body.appendChild(h("div", { class: "plenti-field" }, [h("label", { hidden: schemaType(componentSchema, key, values[key], key) === "group" ? "hidden" : null }, [fieldLabel(componentSchema, key)]), fieldInput(key, schemaType(componentSchema, key, values[key], key), values[key], function (next) { values[key] = next; onChange(value); }, componentSchema, key)]));
     });
     return h("div", { class: "plenti-component" }, [select, body]);
   }
@@ -1083,7 +1124,11 @@
           fieldsEl.appendChild(renderArrayField(tray, statusEl, itemPath, "Items", item, commit, schema, true));
         } else {
           Object.keys(item).forEach(function (key) {
-            fieldsEl.appendChild(renderArrayItemField(tray, statusEl, itemPath, item, key, commit, schema, onEdit));
+            var itemSchema = schema;
+            if (key === "fields" && item.name && state.data.componentSchemas && state.data.componentSchemas[item.name]) {
+              itemSchema = state.data.componentSchemas[item.name];
+            }
+            fieldsEl.appendChild(renderArrayItemField(tray, statusEl, itemPath, item, key, commit, itemSchema, onEdit));
           });
         }
         // Toggle in place (no re-render) so the fields slide open/closed.
@@ -1194,14 +1239,17 @@
       body.style.display = "";
       return body;
     }
-    var allowed = schema && schema.options && schema.options.allowed;
+    var allowed = fieldOptions(schema, label, path).allowed;
     var componentNames = !Array.isArray(allowed) ? [] : Object.keys(state.data.components || {}).filter(function (name) {
       return allowed.indexOf(name) !== -1;
     }).sort();
     function addComponent(name) {
-      var component = typeof name === "object" ? name : state.data.components[name];
-      component = JSON.parse(JSON.stringify(component));
-      component._component = name;
+      if (typeof name === "object") {
+        var copy = JSON.parse(JSON.stringify(name));
+        flip(function () { arr.push(copy); commit(); });
+        return;
+      }
+      var component = componentDefaults(name, false);
       flip(function () { arr.push(component); commit(); });
     }
     body.appendChild(h("button", {
@@ -1267,14 +1315,8 @@
       children.push(h("div", { class: "plenti-confirm-actions" }, [closeButton]));
       overlay.appendChild(h("div", { class: "plenti-media-modal plenti-confirm-dialog plenti-newitem-dialog", role: "dialog", "aria-modal": "true" }, children));
     } else {
-      var extra = existingChoice();
-      extra.lastChild.onclick = function () {
-        var component = JSON.parse(JSON.stringify(items[Number(extra.childNodes[1].value)]));
-        close(); select(component);
-      };
       overlay.appendChild(h("div", { class: "plenti-component-dialog", role: "dialog", "aria-modal": "true", "aria-label": title }, [
-        h("div", { class: "plenti-component-dialog-header" }, [title, h("button", { class: "plenti-media-close", onclick: close, title: "Close", "aria-label": "Close" }, ["×"])]),
-        items.length ? extra : "", grid
+        h("div", { class: "plenti-component-dialog-header" }, [title, h("button", { class: "plenti-media-close", onclick: close, title: "Close", "aria-label": "Close" }, ["×"])]), grid
       ]));
     }
     document.body.appendChild(overlay);

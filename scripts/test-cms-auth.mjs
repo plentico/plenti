@@ -32,7 +32,7 @@ class Element {
     get className() { return [...this.classList.values].join(' '); }
     set innerHTML(value) { if (value === '') this.children = []; }
     appendChild(child) { this.children.push(child); return child; }
-    addEventListener() {}
+    addEventListener(name, handler) { (this.listeners ||= {})[name] = handler; }
     setAttribute(name, value) { this.attributes[name] = value; }
     querySelector(selector) {
         if (selector === '.plenti-admin-bar') {
@@ -40,6 +40,19 @@ class Element {
         }
         return null;
     }
+}
+
+function descendants(node, predicate, matches = []) {
+    if (!node || typeof node !== 'object') return matches;
+    if (predicate(node)) matches.push(node);
+    (node.children || []).forEach(child => descendants(child, predicate, matches));
+    return matches;
+}
+
+function textContent(node) {
+    if (typeof node === 'string') return node;
+    if (!node || typeof node !== 'object') return '';
+    return node.text || (node.children || []).map(textContent).join('');
 }
 
 async function scenario(reactiveBody, trayOpen = false) {
@@ -111,7 +124,7 @@ async function scenario(reactiveBody, trayOpen = false) {
         console, URL, setTimeout, clearTimeout,
     };
     let source = await readFile(new URL('../defaults/core/cms/cms.js', import.meta.url), 'utf8');
-    source = source.replace(/\}\)\(\);\s*$/, '  window.cmsTest = { computePath, createItemStub, currentPageItem, isSingleType, liveUpdate, matchesContentSearch, orderedFields, restoreDraft, setTrayOpen, setTrayMode, startingContent, state, syncBodyClasses };\n})();');
+    source = source.replace(/\}\)\(\);\s*$/, '  window.cmsTest = { componentDefaults, componentInput, computePath, createItemStub, currentPageItem, isSingleType, liveUpdate, matchesContentSearch, orderedFields, restoreDraft, setTrayOpen, setTrayMode, startingContent, state, syncBodyClasses };\n})();');
     vm.runInNewContext(source, context);
     await new Promise(resolve => setImmediate(resolve));
 
@@ -182,6 +195,33 @@ async function scenario(reactiveBody, trayOpen = false) {
     const edited = JSON.parse(JSON.stringify(ordered));
     edited.sections[0].fields.headline = 'Updated';
     assert.equal(JSON.stringify(window.cmsTest.orderedFields({}, edited)), JSON.stringify(edited), 'edits retain nested component key order when saved');
+
+    const componentSchema = {
+        components: { type: 'component', options: { allowed: ['hero', 'cta'] } },
+    };
+    window.cmsTest.state.data.components = {
+        hero: { name: 'hero', fields: { headline: 'Default heading' } },
+        cta: { name: 'cta', fields: { label: 'Learn more' } },
+    };
+    window.cmsTest.state.data.componentSchemas = {
+        hero: { headline: { type: 'textarea', options: { label: 'Hero heading' } } },
+    };
+    const componentValue = [{ name: 'hero', fields: { headline: 'Welcome' } }];
+    let editedComponents;
+    const componentEditor = window.cmsTest.componentInput(componentValue, value => { editedComponents = value; }, componentSchema, 'components');
+    assert.equal(descendants(componentEditor, node => node.classList?.contains('plenti-component')).length, 1);
+    const selectedHero = descendants(componentEditor, node => node.tag === 'option' && node.value === 'hero')[0];
+    assert.ok(selectedHero, 'allowed component is available');
+    assert.equal(selectedHero.attributes.selected, 'selected', 'name selects the wrapped component schema');
+    const labels = descendants(componentEditor, node => node.tag === 'label').map(textContent);
+    assert.ok(labels.includes('Hero heading'), 'component _fieldtypes.json labels are applied');
+    const headline = descendants(componentEditor, node => node.tag === 'textarea')[0];
+    assert.ok(headline, 'component _fieldtypes.json input type is applied');
+    headline.value = 'Updated heading';
+    headline.listeners.input({ target: headline });
+    assert.equal(editedComponents[0].fields.headline, 'Updated heading');
+    assert.equal(JSON.stringify(window.cmsTest.componentDefaults('hero', false)), JSON.stringify({ name: 'hero', fields: { headline: 'Default heading' } }), 'new components retain name/fields defaults');
+    console.log('PASS component arrays use allowed names and per-component field schemas');
 
     window.cmsTest.state.data.content = [article];
     window.cmsTest.state.data.defaults = { articles: { title: 'Default title', summary: 'Summary', published: false }, empty: {} };

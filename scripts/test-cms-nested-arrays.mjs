@@ -13,7 +13,7 @@ class Element {
         this.textContent = '';
     }
     appendChild(child) { this.children.push(child); return child; }
-    addEventListener() {}
+    addEventListener(name, handler) { (this.listeners ||= {})[name] = handler; }
     setAttribute(name, value) { this.attributes[name] = value; }
     set innerHTML(value) { if (value === '') this.children = []; }
 }
@@ -27,13 +27,14 @@ const byClass = (node, name) => descendants(node, child => child.className?.spli
 
 const document = {
     readyState: 'loading',
+    body: new Element('body'),
     addEventListener() {},
     createElement: tag => new Element(tag),
     createTextNode: value => ({ text: value }),
 };
 const window = {};
 let source = await readFile(new URL('../defaults/core/cms/cms.js', import.meta.url), 'utf8');
-source = source.replace(/\}\)\(\);\s*$/, '  window.arrayTest = { renderArrayField };\n})();');
+source = source.replace(/\}\)\(\);\s*$/, '  window.arrayTest = { renderArrayField, state };\n})();');
 vm.runInNewContext(source, { window, document });
 
 const rows = [[
@@ -57,3 +58,26 @@ for (const name of ['alt', 'height', 'url', 'width', 'title']) {
 assert.equal(byClass(root, 'plenti-field').filter(field => text(field.children[0]) === 'image' && !field.className.includes('plenti-field-nested')).length, 1, 'null image remains editable');
 console.log('PASS nested arrays render complete reorderable/removable component groups');
 console.log('PASS nested objects render recursively, including null values');
+
+window.arrayTest.state.data = {
+    components: {
+        hero: { name: 'hero', fields: { headline: 'Default heading' } },
+        cta: { name: 'cta', fields: { label: 'Learn more' } },
+    },
+    componentSchemas: {
+        hero: { headline: { type: 'textarea', options: { label: 'Hero heading' } } },
+    },
+    componentPreviews: {},
+};
+const components = [{ name: 'hero', fields: { headline: 'Welcome' } }];
+const componentRoot = window.arrayTest.renderArrayField(tray, null, 'components', 'components', components, () => {}, {
+    components: { type: 'component', options: { allowed: ['hero', 'cta'] } },
+});
+assert.ok(descendants(componentRoot, node => node.tag === 'label').map(text).includes('Hero heading'), 'array items use their component field schema');
+assert.equal(descendants(componentRoot, node => node.tag === 'textarea').length, 1, 'array items use their component input types');
+byClass(componentRoot, 'plenti-array-add')[0].listeners.click();
+const pickerText = text(document.body);
+assert.ok(byClass(document.body, 'plenti-component-choice').length === 2, 'allowed components populate the plus-button picker');
+assert.equal(pickerText.includes('Use existing component as starting point'), false, 'allowed components do not show the missing-schema fallback');
+assert.equal(pickerText.includes('Missing _fieldtypes.json entry'), false, 'allowed components do not show a schema warning');
+console.log('PASS component array plus button uses allowed components and their field schemas');
