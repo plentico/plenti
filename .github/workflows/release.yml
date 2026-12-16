@@ -42,16 +42,16 @@ jobs:
         with:
           go-version: stable
       -
+        name: Dockerhub Login
+        run: |
+          echo '${{ secrets.DOCKER_PASSWORD }}' | docker login --username '${{ secrets.DOCKER_USERNAME }}' --password-stdin
+      -
         name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
       -
         name: Set up Snapcraft
         run: |
           sudo snap install snapcraft --classic
-      -
-        name: Dockerhub Login
-        run: |
-          echo '${{ secrets.DOCKER_PASSWORD }}' | docker login --username '${{ secrets.DOCKER_USERNAME }}' --password-stdin
       -
         name: OSXCross for legacy Svelte releases
         if: env.RELEASE_TRACK == 'legacy'
