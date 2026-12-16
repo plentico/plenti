@@ -3,6 +3,7 @@ package build
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/plentico/plenti/readers"
@@ -65,6 +66,48 @@ func TestDataSourceTrueIndexFiles(t *testing.T) {
 	}
 	if len(content) != len(files)-3 {
 		t.Errorf("got %d content nodes, want %d; metadata files must be excluded", len(content), len(files)-2)
+	}
+}
+
+func TestDataSourcePreservesNestedSourceFieldOrder(t *testing.T) {
+	projectDir := t.TempDir()
+	previousDir, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(projectDir); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chdir(previousDir) })
+
+	name := "content/pages/example.json"
+	body := `{"title":"Components","sections":[{"name":"hero","fields":{"eyebrow":"News","headline":"Welcome","subheadline":"Details","settings":{"theme":"dark","alignment":"left"}}}]}`
+	if err := os.MkdirAll(filepath.Dir(name), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(name, []byte(body), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	content, err := DataSource(readers.SiteConfig{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(content) != 1 {
+		t.Fatalf("got %d content nodes, want 1", len(content))
+	}
+	if got := string(content[0].SourceFields); got != body {
+		t.Errorf("source fields changed nested key order:\ngot:  %s\nwant: %s", got, body)
+	}
+	if err := writeAllContent(projectDir, content); err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := os.ReadFile(filepath.Join(projectDir, "core", "allContent.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := string(encoded), `"sourceFields":`+body; !strings.Contains(got, want) {
+		t.Errorf("shared content payload does not preserve source field order:\ngot: %s", got)
 	}
 }
 

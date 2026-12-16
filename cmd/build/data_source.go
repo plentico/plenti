@@ -36,9 +36,11 @@ type ContentNode struct {
 	FileName string         `json:"filename"`
 	Fields   map[string]any `json:"fields"`
 	Pager    int            `json:"pager,omitempty"`
-	// FieldOrder preserves the key order of the source JSON file (maps
-	// marshal alphabetically) so the CMS can display and save fields in
-	// the order the author wrote them.
+	// SourceFields preserves nested object and array key order for the CMS.
+	// Fields is still used for rendering, but a map round-trip sorts its keys.
+	SourceFields json.RawMessage `json:"sourceFields,omitempty"`
+	// FieldOrder preserves the top-level key order of the source JSON file
+	// so the CMS can display and save fields in the order the author wrote them.
 	FieldOrder []string `json:"fieldOrder,omitempty"`
 }
 
@@ -148,11 +150,12 @@ func DataSource(siteConfig readers.SiteConfig) ([]ContentNode, error) {
 		}
 
 		node := ContentNode{
-			Type:       contentType,
-			FilePath:   relPath,
-			FileName:   fileName,
-			Fields:     fields,
-			FieldOrder: jsonKeyOrder(fileBytes),
+			Type:         contentType,
+			FilePath:     relPath,
+			FileName:     fileName,
+			Fields:       fields,
+			SourceFields: json.RawMessage(fileBytes),
+			FieldOrder:   jsonKeyOrder(fileBytes),
 		}
 
 		// Check for a route override for this specific content file, then

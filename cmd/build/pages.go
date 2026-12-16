@@ -89,7 +89,7 @@ func Pages(buildPath string, siteConfig readers.SiteConfig, allContent []Content
 	// declares allContent: the CMS uses it for the editor, and pages that
 	// do declare the prop then fetch the same URL instead of downloading
 	// the full content list twice.
-	if err := writeAllContent(buildPath, allContentProps); err != nil {
+	if err := writeAllContent(buildPath, allContent); err != nil {
 		return err
 	}
 
@@ -193,7 +193,9 @@ func templateUsesAllContent(layoutPath string) bool {
 	return false
 }
 
-func writeAllContent(buildPath string, allContent []any) error {
+// writeAllContent serializes ContentNode directly so sourceFields retains its
+// original nested key order. A map round-trip would sort those keys again.
+func writeAllContent(buildPath string, allContent []ContentNode) error {
 	data, err := json.Marshal(allContent)
 	if err != nil {
 		return fmt.Errorf("can't serialize allContent: %w", err)

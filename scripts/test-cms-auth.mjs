@@ -111,7 +111,7 @@ async function scenario(reactiveBody, trayOpen = false) {
         console, URL, setTimeout, clearTimeout,
     };
     let source = await readFile(new URL('../defaults/core/cms/cms.js', import.meta.url), 'utf8');
-    source = source.replace(/\}\)\(\);\s*$/, '  window.cmsTest = { computePath, createItemStub, currentPageItem, isSingleType, liveUpdate, matchesContentSearch, restoreDraft, setTrayOpen, setTrayMode, startingContent, state, syncBodyClasses };\n})();');
+    source = source.replace(/\}\)\(\);\s*$/, '  window.cmsTest = { computePath, createItemStub, currentPageItem, isSingleType, liveUpdate, matchesContentSearch, orderedFields, restoreDraft, setTrayOpen, setTrayMode, startingContent, state, syncBodyClasses };\n})();');
     vm.runInNewContext(source, context);
     await new Promise(resolve => setImmediate(resolve));
 
@@ -166,6 +166,22 @@ async function scenario(reactiveBody, trayOpen = false) {
     assert.equal(window.cmsTest.isSingleType({ filepath: 'about.json' }), true, 'top-level content is a single type');
     assert.equal(window.cmsTest.isSingleType({ filepath: 'pages/_index.json' }), false, 'collection index retains add action');
     assert.equal(window.cmsTest.isSingleType(article), false, 'collection content retains add action');
+
+    const sourceFields = {
+        title: 'Component page',
+        sections: [
+            { name: 'hero', fields: { eyebrow: 'News', headline: 'Welcome', subheadline: 'Details', settings: { theme: 'dark', alignment: 'left' } } },
+        ],
+    };
+    const ordered = window.cmsTest.orderedFields({
+        fieldOrder: ['title', 'sections'],
+        fields: { sections: [{ fields: { alignment: 'sorted map placeholder' }, name: 'hero' }], title: 'Component page' },
+        sourceFields,
+    });
+    assert.equal(JSON.stringify(ordered), JSON.stringify(sourceFields), 'source fields retain component and nested object key order');
+    const edited = JSON.parse(JSON.stringify(ordered));
+    edited.sections[0].fields.headline = 'Updated';
+    assert.equal(JSON.stringify(window.cmsTest.orderedFields({}, edited)), JSON.stringify(edited), 'edits retain nested component key order when saved');
 
     window.cmsTest.state.data.content = [article];
     window.cmsTest.state.data.defaults = { articles: { title: 'Default title', summary: 'Summary', published: false }, empty: {} };
