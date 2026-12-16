@@ -163,7 +163,7 @@ func DataSource(siteConfig readers.SiteConfig) ([]ContentNode, error) {
 			route, routeOverridden = siteConfig.Routes[contentType]
 		}
 		if routeOverridden {
-			node.Path = resolveRoute(route, fields)
+			node.Path = resolveRoute(route, fileName, fields)
 		}
 		if !routeOverridden {
 			// Default path is the file path without the leading type folder
@@ -189,9 +189,13 @@ func DataSource(siteConfig readers.SiteConfig) ([]ContentNode, error) {
 	return allContent, nil
 }
 
-// resolveRoute replaces :fields(...) tokens in a route with slugified field values.
-func resolveRoute(route string, fields map[string]any) string {
-	resolved := route
+// resolveRoute replaces :filename and :fields(...) tokens in a route.
+func resolveRoute(route string, fileName string, fields map[string]any) string {
+	filename := fileName
+	if filename == "_index" {
+		filename = ""
+	}
+	resolved := strings.ReplaceAll(route, ":filename", filename)
 	for _, match := range reField.FindAllStringSubmatch(route, -1) {
 		fieldName := match[1]
 		fieldValue := ""

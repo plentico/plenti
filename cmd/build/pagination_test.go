@@ -150,6 +150,18 @@ let totalPages = 2;
 	}
 }
 
+func TestPaginationRouteResolvesFilename(t *testing.T) {
+	node := ContentNode{Type: "pages", FilePath: "pages.json", FileName: "pages", Fields: map[string]any{}}
+	config := readers.SiteConfig{Routes: map[string]string{"pages": "/:filename/:paginate(totalPages)"}}
+	pager := paginationForNode(config, node)
+	if got := pager.path(1); got != "/pages" {
+		t.Errorf("first page path = %q, want %q", got, "/pages")
+	}
+	if got := pager.path(2); got != "/pages/2" {
+		t.Errorf("second page path = %q, want %q", got, "/pages/2")
+	}
+}
+
 func TestPageCountRejectsInvalidValues(t *testing.T) {
 	for _, value := range []any{nil, "3", 0, -1, 1.5} {
 		if _, err := pageCount(value, "totalPages"); err == nil {

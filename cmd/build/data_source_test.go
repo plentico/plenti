@@ -141,3 +141,23 @@ func TestDataSourceRouteOverrideTakesPrecedenceOverTrueIndex(t *testing.T) {
 		t.Fatalf("route override was not preserved: %+v", content)
 	}
 }
+
+func TestResolveRouteFilename(t *testing.T) {
+	for _, test := range []struct {
+		name     string
+		route    string
+		filename string
+		want     string
+	}{
+		{name: "regular file", route: "/:filename", filename: "about", want: "/about"},
+		{name: "root index", route: "/:filename", filename: "_index", want: "/"},
+		{name: "nested index", route: "/section/:filename", filename: "_index", want: "/section/"},
+		{name: "filename prefix", route: "/prefix-:filename", filename: "about", want: "/prefix-about"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if got := resolveRoute(test.route, test.filename, map[string]any{}); got != test.want {
+				t.Errorf("resolveRoute(%q, %q) = %q, want %q", test.route, test.filename, got, test.want)
+			}
+		})
+	}
+}

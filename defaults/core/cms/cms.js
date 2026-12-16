@@ -1400,22 +1400,24 @@
   }
 
   // Mirror of cmd/build/data_source.go path resolution: route overrides from
-  // plenti.json (":fields(name)" tokens replaced with slugified field values),
-  // else the default type-folder/file-name path, with "_index" files mapping
-  // to the root of their folder.
+  // plenti.json (":filename" and ":fields(name)" tokens replaced with the
+  // filename and slugified field values), else the default type-folder/file-name
+  // path, with "_index" files mapping to the root of their folder.
   function computePath(type, relPathNoExt, fields) {
     var slugify = function (s) { return String(s).toLowerCase().replace(/[^a-z0-9./*]+/g, "-"); };
     var routes = (state.data.env && state.data.env.routes) || {};
     var path = null;
+    var parts = relPathNoExt.split("/");
     var route = routes[type];
     if (route != null) {
-      path = route.replace(/:fields\(([^)]*)\)/g, function (m, name) {
+      var filename = parts[parts.length - 1];
+      if (filename === "_index") filename = "";
+      path = route.replace(/:filename/g, filename).replace(/:fields\(([^)]*)\)/g, function (m, name) {
         var v = fields ? fields[name] : null;
         return slugify(v == null ? "" : v);
-      }).replace(/:paginate\([^)]*\)/g, "").replace(/\/$/, "");
+      }).replace(/:paginate\([^)]*\)/g, "").replace(/(.)\/$/, "$1");
     }
     if (path == null) {
-      var parts = relPathNoExt.split("/");
       if (parts[parts.length - 1] === "_index") {
         path = "/" + parts.slice(0, -1).join("/");
       } else {

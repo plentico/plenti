@@ -111,7 +111,7 @@ async function scenario(reactiveBody, trayOpen = false) {
         console, URL, setTimeout, clearTimeout,
     };
     let source = await readFile(new URL('../defaults/core/cms/cms.js', import.meta.url), 'utf8');
-    source = source.replace(/\}\)\(\);\s*$/, '  window.cmsTest = { createItemStub, currentPageItem, isSingleType, liveUpdate, matchesContentSearch, restoreDraft, setTrayOpen, setTrayMode, startingContent, state, syncBodyClasses };\n})();');
+    source = source.replace(/\}\)\(\);\s*$/, '  window.cmsTest = { computePath, createItemStub, currentPageItem, isSingleType, liveUpdate, matchesContentSearch, restoreDraft, setTrayOpen, setTrayMode, startingContent, state, syncBodyClasses };\n})();');
     vm.runInNewContext(source, context);
     await new Promise(resolve => setImmediate(resolve));
 
@@ -150,6 +150,12 @@ async function scenario(reactiveBody, trayOpen = false) {
     assert.ok(body.classList.contains('plenti-tray-open'), 'live update preserves tray state');
     assert.ok(body.classList.contains('plenti-tray-code'), 'live update preserves JSON view state');
     assert.ok(body.classList.contains('site-class'), 'live update preserves site classes');
+
+    window.cmsTest.state.data.env.routes = { _index: '/:filename', about: '/:filename', pages: '/:filename' };
+    assert.equal(window.cmsTest.computePath('about', 'about', {}), '/about', 'filename route uses the extensionless basename');
+    assert.equal(window.cmsTest.computePath('_index', '_index', {}), '/', 'root index filename resolves to the homepage');
+    assert.equal(window.cmsTest.computePath('pages', 'pages/_index', {}), '/', 'nested index filename resolves to an empty segment');
+    window.cmsTest.state.data.env.routes = {};
 
     const article = { type: 'articles', path: '/news/launch/', filepath: 'articles/launch.json', fields: { title: 'Product Launch' } };
     assert.equal(window.cmsTest.matchesContentSearch(article, ''), true, 'empty search matches all content');

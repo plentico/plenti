@@ -24,7 +24,7 @@ func paginationForNode(siteConfig readers.SiteConfig, node ContentNode) paginati
 	}
 	match := rePaginate.FindStringSubmatch(route)
 	if len(match) == 2 {
-		return paginationRoute{route: route, variable: strings.TrimSpace(match[1])}
+		return paginationRoute{route: resolveRoute(route, node.FileName, node.Fields), variable: strings.TrimSpace(match[1])}
 	}
 	return paginationRoute{}
 }

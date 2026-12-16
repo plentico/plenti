@@ -340,6 +340,8 @@ By default, nested content types use their path below the type folder. For examp
 
 A post titled "Hello World" now has the path `blog/hello-world`. Route values are slugified before being inserted into `:fields(...)` tokens.
 
+Use `:filename` to insert the content file's basename without its `.json` extension. For example, a `/:filename` route maps `about.json` to `/about`. The `_index` filename resolves to an empty segment, so `content/_index.json` maps to `/` and `content/pages/_index.json` also maps to `/` under that route pattern.
+
 A route can also target one content file by its path relative to `content/`. The file-specific route takes precedence over the type route. This is useful when an aggregate and its detail collection share a name:
 
 ```json
