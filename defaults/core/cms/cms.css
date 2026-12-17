@@ -36,6 +36,20 @@
   background: var(--plenti-panel-bg);
   color: var(--plenti-text);
 }
+.plenti-field input:disabled,
+.plenti-field select:disabled,
+.plenti-field textarea:disabled,
+.plenti-field button:disabled {
+  background-color: #f1f5f9;
+  color: #64748b;
+  cursor: not-allowed;
+  opacity: 0.75;
+  -webkit-text-fill-color: #64748b;
+}
+.plenti-field .plenti-checks label:has(input:disabled) {
+  color: var(--plenti-muted);
+  cursor: not-allowed;
+}
 .plenti-field textarea { min-height: 140px; }
 .plenti-field .plenti-help { font-size: 0.8rem; color: var(--plenti-muted); margin-top: 0.25rem; }
 

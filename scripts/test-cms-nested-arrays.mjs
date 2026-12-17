@@ -70,7 +70,10 @@ window.arrayTest.state.data = {
         cta: { name: 'cta', fields: { label: 'Learn more' } },
     },
     componentSchemas: {
-        hero: { headline: { type: 'textarea', options: { label: 'Hero heading' } } },
+        hero: {
+            name: { type: 'text', options: { disabled: true } },
+            headline: { type: 'textarea', options: { label: 'Hero heading' } },
+        },
     },
     componentPreviews: { hero: '<h1>Hero</h1>', cta: '<button>CTA</button>' },
 };
@@ -80,6 +83,7 @@ const componentRoot = window.arrayTest.renderArrayField(tray, null, 'components'
 });
 assert.ok(descendants(componentRoot, node => node.tag === 'label').map(text).includes('Hero heading'), 'array items use their component field schema');
 assert.equal(descendants(componentRoot, node => node.tag === 'textarea').length, 1, 'array items use their component input types');
+assert.equal(descendants(componentRoot, node => node.tag === 'input' && node.value === 'hero')[0].attributes.disabled, 'disabled', 'component identity fields honor disabled schema options');
 byClass(componentRoot, 'plenti-array-add')[0].listeners.click();
 const pickerText = text(document.body);
 assert.ok(byClass(document.body, 'plenti-component-choice').length === 2, 'allowed components populate the plus-button picker');

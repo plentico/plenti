@@ -1123,11 +1123,10 @@
           // existing outer card, without a second group header.
           fieldsEl.appendChild(renderArrayField(tray, statusEl, itemPath, "Items", item, commit, schema, true));
         } else {
+          var itemSchema = item.name && state.data.componentSchemas && state.data.componentSchemas[item.name]
+            ? state.data.componentSchemas[item.name]
+            : schema;
           Object.keys(item).forEach(function (key) {
-            var itemSchema = schema;
-            if (key === "fields" && item.name && state.data.componentSchemas && state.data.componentSchemas[item.name]) {
-              itemSchema = state.data.componentSchemas[item.name];
-            }
             fieldsEl.appendChild(renderArrayItemField(tray, statusEl, itemPath, item, key, commit, itemSchema, onEdit));
           });
         }
