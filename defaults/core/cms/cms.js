@@ -31,7 +31,7 @@
     }
     (children || []).forEach(function (c) {
       if (c == null) return;
-      el.appendChild(typeof c === "string" ? document.createTextNode(c) : c);
+      el.appendChild(typeof c === "object" ? c : document.createTextNode(String(c)));
     });
     return el;
   }
@@ -328,8 +328,21 @@
     return options.label || key;
   }
 
+  function schemaField(schema, key, path) {
+    path = path || key;
+    if (schema[path] !== undefined) return schema[path];
+    if (schema[key] !== undefined) return schema[key];
+    // Component fields are edited relative to their values object. Match a
+    // qualified schema path without assuming its wrapper is named "fields".
+    var suffix = "." + path;
+    var qualified = Object.keys(schema).filter(function (name) {
+      return name.slice(-suffix.length) === suffix;
+    });
+    return qualified.length ? schema[qualified[0]] : undefined;
+  }
+
   function fieldOptions(schema, key, path) {
-    var def = schema[path || key] || schema[key] || {};
+    var def = schemaField(schema, key, path) || {};
     var options = def.options;
     return isPlainObject(options) ? options : (isPlainObject(def) ? def : {});
   }
@@ -632,7 +645,7 @@
   }
 
   function schemaType(schema, key, value, path) {
-    var def = schema[path || key] || schema[key];
+    var def = schemaField(schema, key, path);
     if (typeof def === "string") return def;
     if (def && def.type) return def.type;
     if (typeof value === "boolean") return "boolean";

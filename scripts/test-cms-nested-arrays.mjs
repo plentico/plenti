@@ -73,17 +73,25 @@ window.arrayTest.state.data = {
         hero: {
             name: { type: 'text', options: { disabled: true } },
             headline: { type: 'textarea', options: { label: 'Hero heading' } },
+            'props.variant': { type: 'select', options: { choices: ['light', 'surface'] } },
+            'settings.layout': { type: 'select', options: { choices: ['basic', 'gallery', 'media'] } },
         },
     },
     componentPreviews: { hero: '<h1>Hero</h1>', cta: '<button>CTA</button>' },
 };
-const components = [{ name: 'hero', fields: { headline: 'Welcome' } }];
+const components = [{ name: 'hero', fields: { headline: 'Welcome', variant: 'light', layout: 'basic' } }];
 const componentRoot = window.arrayTest.renderArrayField(tray, null, 'components', 'components', components, () => {}, {
     components: { type: 'component', options: { allowed: ['hero', 'cta'] } },
 });
 assert.ok(descendants(componentRoot, node => node.tag === 'label').map(text).includes('Hero heading'), 'array items use their component field schema');
 assert.equal(descendants(componentRoot, node => node.tag === 'textarea').length, 1, 'array items use their component input types');
 assert.equal(descendants(componentRoot, node => node.tag === 'input' && node.value === 'hero')[0].attributes.disabled, 'disabled', 'component identity fields honor disabled schema options');
+const variantSelect = descendants(componentRoot, node => node.tag === 'select' && node.children.some(child => child.value === 'surface'))[0];
+const layoutSelect = descendants(componentRoot, node => node.tag === 'select' && node.children.some(child => child.value === 'gallery'))[0];
+assert.ok(variantSelect, 'fields.variant renders a select with its configured choices');
+assert.equal(variantSelect.children.find(child => child.attributes.selected).value, 'light');
+assert.ok(layoutSelect, 'fields.layout renders a select with its configured choices');
+assert.equal(layoutSelect.children.find(child => child.attributes.selected).value, 'basic');
 byClass(componentRoot, 'plenti-array-add')[0].listeners.click();
 const pickerText = text(document.body);
 assert.ok(byClass(document.body, 'plenti-component-choice').length === 2, 'allowed components populate the plus-button picker');

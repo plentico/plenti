@@ -4,13 +4,31 @@ import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 
 let source = await readFile(new URL('../defaults/core/cms/cms.js', import.meta.url), 'utf8');
-source = source.replace(/\}\)\(\);\s*$/, '  window.fieldTypes = { schemaType, isMediaPath, isStructuredArray, fieldOptions, fieldChoices, referenceValue, referenceItems, applyFieldDefaults, fieldLabel, arrayGroupOpen, setData: data => { state.data = data; } };\n})();');
+source = source.replace(/\}\)\(\);\s*$/, '  window.fieldTypes = { schemaType, isMediaPath, isStructuredArray, fieldOptions, fieldChoices, fieldInput, referenceValue, referenceItems, applyFieldDefaults, fieldLabel, arrayGroupOpen, setData: data => { state.data = data; } };\n})();');
 const window = {};
 vm.runInNewContext(source, {
     window,
-    document: { readyState: 'loading', addEventListener() {} },
+    document: {
+        readyState: 'loading',
+        addEventListener() {},
+        createElement(tag) {
+            return {
+                nodeType: 1,
+                tag,
+                children: [],
+                setAttribute() {},
+                addEventListener() {},
+                appendChild(child) {
+                    assert.equal(child?.nodeType !== undefined, true, 'appendChild only accepts DOM nodes');
+                    this.children.push(child);
+                    return child;
+                },
+            };
+        },
+        createTextNode(text) { return { nodeType: 3, textContent: text }; },
+    },
 });
-const { schemaType, isMediaPath, isStructuredArray, fieldOptions, fieldChoices, referenceValue, referenceItems, applyFieldDefaults, fieldLabel, arrayGroupOpen } = window.fieldTypes;
+const { schemaType, isMediaPath, isStructuredArray, fieldOptions, fieldChoices, fieldInput, referenceValue, referenceItems, applyFieldDefaults, fieldLabel, arrayGroupOpen } = window.fieldTypes;
 
 assert.equal(schemaType({}, 'count', 165), 'number');
 assert.equal(schemaType({}, 'settings', { enabled: true }), 'object');
@@ -37,6 +55,30 @@ const schema = {
 };
 assert.deepEqual(fieldOptions(schema, 'featured'), { disabled: true, hidden: true, required: true });
 assert.deepEqual(Array.from(fieldChoices(schema, 'status')), ['draft', 'published']);
+const componentSchema = {
+    'props.variant': { type: 'select', options: { choices: ['light', 'surface'] } },
+    'settings.layout': { type: 'select', options: { choices: ['basic', 'gallery', 'media'] } },
+};
+assert.equal(schemaType(componentSchema, 'variant', 'light'), 'select');
+assert.deepEqual(Array.from(fieldChoices(componentSchema, 'variant')), ['light', 'surface']);
+assert.equal(schemaType(componentSchema, 'layout', 'basic'), 'select');
+assert.deepEqual(Array.from(fieldChoices(componentSchema, 'layout')), ['basic', 'gallery', 'media']);
+const nestedComponentSchema = {
+    'fields.image.src': { type: 'select', options: { choices: ['small.jpg', 'large.jpg'] } },
+};
+assert.equal(schemaType(nestedComponentSchema, 'src', 'small.jpg', 'image.src'), 'select');
+assert.deepEqual(Array.from(fieldChoices(nestedComponentSchema, 'src', 'image.src')), ['small.jpg', 'large.jpg']);
+console.log('PASS nested component schema paths match their complete relative paths');
+console.log('PASS component fields accept arbitrarily prefixed select schemas');
+const primitiveChoices = {
+    level: { type: 'select', options: { choices: [1, 2] } },
+    enabled: { type: 'select', options: { choices: [true, false] } },
+};
+const levelSelect = fieldInput('level', 'select', 1, () => {}, primitiveChoices);
+assert.equal(levelSelect.children[0].children[0].textContent, '1');
+const enabledSelect = fieldInput('enabled', 'select', true, () => {}, primitiveChoices);
+assert.equal(enabledSelect.children[1].children[0].textContent, 'false');
+console.log('PASS primitive select choices render as text nodes');
 const blog = { type: 'blog', path: '/blog/post', fields: { title: 'A post' } };
 const page = { type: 'pages', path: '/about', fields: { title: 'About' } };
 window.fieldTypes.setData({ content: [blog, page], schemas: { pages: schema }, defaults: { pages: { title: 'Existing' } } });
