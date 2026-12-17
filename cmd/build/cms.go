@@ -147,6 +147,11 @@ func writeCmsData(buildPath string, siteConfig readers.SiteConfig, mediaIndex []
 		contentDir = filepath.Join(themeTmpDir, "content")
 	}
 
+	var allContent []map[string]any
+	if contentBytes, err := os.ReadFile(filepath.Join(buildPath, "core", "allContent.json")); err == nil {
+		_ = json.Unmarshal(contentBytes, &allContent)
+	}
+
 	data := cmsData{
 		Env:               getEnvProps(siteConfig),
 		Schemas:           map[string]map[string]any{},
@@ -188,9 +193,10 @@ func writeCmsData(buildPath string, siteConfig readers.SiteConfig, mediaIndex []
 						contentProps[key] = value
 					}
 					props["content"] = contentProps
+					props["allContent"] = allContent
 					layout := filepath.Join(getLayoutsDir(), "components", componentName+".pico")
 					if _, err := os.Stat(layout); err == nil {
-						if preview, _, style := pico.RenderRoot(layout, props, true); preview != "" {
+						if preview, _, style := pico.RenderRoot(layout, props); preview != "" {
 							data.ComponentPreviews[componentName] = componentPreviewDocument(preview, style, componentStylesheets(siteConfig.BaseURL))
 						}
 					}

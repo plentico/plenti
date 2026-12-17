@@ -98,13 +98,19 @@ func TestWriteCmsDataRendersComponentPreviewsWithoutRecursiveContent(t *testing.
 	t.Cleanup(func() { _ = os.Chdir(previousDir) })
 
 	files := map[string]string{
-		"content/_components/cta/_defaults.json": `{"name":"cta","fields":{"label":"Learn more"}}`,
+		"content/_components/cta/_defaults.json": `{"name":"cta","fields":{"label":"Learn more","body":"<p>Rich <strong>text</strong></p>","services":["featured"]}}`,
 		"layouts/components/cta.pico": `---
-prop label;
+import RichText from "./rich_text.pico";
+prop label, body, services, allContent;
+prop content;
+let matches = allContent.filter(item => services.includes(item.fields.slug));
+---
+{if label}<section data-label="{content.fields.label}"><h1>{label}</h1><RichText content={body} />{for let item of matches}<p>{item.fields.title}</p>{/for}</section>{/if}
+<style>section { display: grid; } h1 { color: red; }</style>`,
+		"layouts/components/rich_text.pico": `---
 prop content;
 ---
-<section data-label="{content.fields.label}"><h1>{label}</h1></section>
-<style>section { display: grid; } h1 { color: red; }</style>`,
+<div>{content | html}</div>`,
 		"static/global.css": `body { font-family: sans-serif; }`,
 	}
 	for name, body := range files {
@@ -117,6 +123,13 @@ prop content;
 	}
 
 	buildDir := filepath.Join(projectDir, "public")
+	if err := os.MkdirAll(filepath.Join(buildDir, "core"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	allContent := `[{"type":"service","path":"/service/featured","fields":{"slug":"featured","title":"Featured service"}}]`
+	if err := os.WriteFile(filepath.Join(buildDir, "core", "allContent.json"), []byte(allContent), 0644); err != nil {
+		t.Fatal(err)
+	}
 	if err := writeCmsData(buildDir, readers.SiteConfig{}, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -131,15 +144,15 @@ prop content;
 
 	preview := data.ComponentPreviews["cta"]
 	classes := regexp.MustCompile(`class="(p-[A-Za-z0-9]+)"`).FindAllStringSubmatch(preview, -1)
-	if len(classes) != 2 {
+	if len(classes) < 2 {
 		t.Fatalf("expected scoped classes on section and h1: %s", preview)
 	}
-	for _, class := range classes {
+	for _, class := range classes[:2] {
 		if !strings.Contains(preview, "."+class[1]) {
 			t.Errorf("preview stylesheet does not target markup class %s: %s", class[1], preview)
 		}
 	}
-	for _, expected := range []string{`data-label="Learn more"`, ">Learn more</h1>", `<link rel="stylesheet" href="/global.css">`, `<meta name="viewport" content="width=1200">`} {
+	for _, expected := range []string{`data-label="Learn more"`, ">Learn more</h1>", `Rich <strong class="p-`, `>text</strong>`, ">Featured service</p>", `<link rel="stylesheet" href="/global.css">`, `<meta name="viewport" content="width=1200">`} {
 		if !strings.Contains(preview, expected) {
 			t.Errorf("component preview does not contain %q:\n%s", expected, preview)
 		}
