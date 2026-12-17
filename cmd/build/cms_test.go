@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -102,7 +103,9 @@ func TestWriteCmsDataRendersComponentPreviewsWithoutRecursiveContent(t *testing.
 prop label;
 prop content;
 ---
-<section data-label="{content.fields.label}"><h1>{label}</h1></section>`,
+<section data-label="{content.fields.label}"><h1>{label}</h1></section>
+<style>section { display: grid; } h1 { color: red; }</style>`,
+		"static/global.css": `body { font-family: sans-serif; }`,
 	}
 	for name, body := range files {
 		if err := os.MkdirAll(filepath.Dir(name), 0755); err != nil {
@@ -127,7 +130,16 @@ prop content;
 	}
 
 	preview := data.ComponentPreviews["cta"]
-	for _, expected := range []string{`data-label="Learn more"`, ">Learn more</h1>"} {
+	classes := regexp.MustCompile(`class="(p-[A-Za-z0-9]+)"`).FindAllStringSubmatch(preview, -1)
+	if len(classes) != 2 {
+		t.Fatalf("expected scoped classes on section and h1: %s", preview)
+	}
+	for _, class := range classes {
+		if !strings.Contains(preview, "."+class[1]) {
+			t.Errorf("preview stylesheet does not target markup class %s: %s", class[1], preview)
+		}
+	}
+	for _, expected := range []string{`data-label="Learn more"`, ">Learn more</h1>", `<link rel="stylesheet" href="/global.css">`, `<meta name="viewport" content="width=1200">`} {
 		if !strings.Contains(preview, expected) {
 			t.Errorf("component preview does not contain %q:\n%s", expected, preview)
 		}

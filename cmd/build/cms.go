@@ -3,14 +3,17 @@ package build
 import (
 	"encoding/json"
 	"fmt"
+	"html"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/plentico/pico/pkg/pico"
 	"github.com/plentico/plenti/defaults"
 	"github.com/plentico/plenti/readers"
+	"github.com/spf13/afero"
 )
 
 // Cms builds the admin CMS into the public build directory. Core files are
@@ -98,6 +101,46 @@ type cmsData struct {
 	Media             []string                   `json:"media"`
 }
 
+func componentStylesheets(baseURL string) []string {
+	var stylesheets []string
+	addStylesheet := func(path string) {
+		if strings.EqualFold(filepath.Ext(path), ".css") {
+			rel := strings.TrimPrefix(filepath.ToSlash(path), "static/")
+			stylesheets = append(stylesheets, strings.TrimSuffix(baseURL, "/")+"/"+rel)
+		}
+	}
+	if ThemeFs != nil {
+		if _, err := ThemeFs.Stat("static"); err == nil {
+			_ = afero.Walk(ThemeFs, "static", func(path string, info os.FileInfo, err error) error {
+				if err == nil && !info.IsDir() {
+					addStylesheet(path)
+				}
+				return nil
+			})
+		}
+	} else if _, err := os.Stat("static"); err == nil {
+		_ = filepath.WalkDir("static", func(path string, entry fs.DirEntry, err error) error {
+			if err == nil && !entry.IsDir() {
+				addStylesheet(path)
+			}
+			return nil
+		})
+	}
+	return stylesheets
+}
+
+func componentPreviewDocument(preview string, style string, stylesheets []string) string {
+	var head strings.Builder
+	head.WriteString(`<meta charset="utf-8"><meta name="viewport" content="width=1200">`)
+	for _, stylesheet := range stylesheets {
+		head.WriteString(`<link rel="stylesheet" href="` + html.EscapeString(stylesheet) + `">`)
+	}
+	if strings.TrimSpace(style) != "" {
+		head.WriteString("<style>" + style + "</style>")
+	}
+	return `<!doctype html><html><head>` + head.String() + `</head><body>` + preview + `</body></html>`
+}
+
 func writeCmsData(buildPath string, siteConfig readers.SiteConfig, mediaIndex []string) error {
 	contentDir := "content"
 	if themeTmpDir != "" {
@@ -147,8 +190,8 @@ func writeCmsData(buildPath string, siteConfig readers.SiteConfig, mediaIndex []
 					props["content"] = contentProps
 					layout := filepath.Join(getLayoutsDir(), "components", componentName+".pico")
 					if _, err := os.Stat(layout); err == nil {
-						if preview, renderErr := renderPage(layout, props); renderErr == nil {
-							data.ComponentPreviews[componentName] = preview
+						if preview, _, style := pico.RenderRoot(layout, props, true); preview != "" {
+							data.ComponentPreviews[componentName] = componentPreviewDocument(preview, style, componentStylesheets(siteConfig.BaseURL))
 						}
 					}
 				}

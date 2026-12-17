@@ -1280,13 +1280,27 @@
     document.addEventListener("keydown", escape);
     overlay.onclick = function (e) { if (e.target === overlay) close(); };
     var grid = h("div", { class: "plenti-component-grid" }, []);
+    var empty = h("div", { class: "plenti-component-empty", style: "display:none" }, ["No components match your search."]);
+    function scalePreview(iframe) {
+      var container = iframe.parentNode;
+      var width = container.clientWidth;
+      if (!width) return;
+      var scale = width / 1200;
+      iframe.style.width = "1200px";
+      iframe.style.height = (container.clientHeight / scale) + "px";
+      iframe.style.transform = "scale(" + scale + ")";
+    }
     names.forEach(function (name) {
       var preview = h("div", { class: "plenti-component-preview" }, []);
       if (state.data.componentPreviews && state.data.componentPreviews[name]) {
-        preview.appendChild(h("iframe", { srcdoc: state.data.componentPreviews[name], sandbox: "", title: name + " preview", tabindex: "-1" }, []));
+        var iframe = h("iframe", { srcdoc: state.data.componentPreviews[name], sandbox: "", title: name + " preview", tabindex: "-1" }, []);
+        preview.appendChild(iframe);
+        iframe.addEventListener("load", function () { scalePreview(iframe); });
       }
-      grid.appendChild(h("button", { class: "plenti-component-choice", onclick: function () { close(); select(name); } }, [name, preview]));
+      var choice = h("button", { class: "plenti-component-choice", "data-component": name, onclick: function () { close(); select(name); } }, [name, preview]);
+      grid.appendChild(choice);
     });
+    grid.appendChild(empty);
     var title = "New " + label;
     var warning = h("div", { class: "plenti-newitem-warning", role: "alert" }, [icon("alert"), h("span", {}, ["Missing _fieldtypes.json entry"])]);
     var closeButton = h("button", { class: "plenti-btn primary", onclick: close }, ["Close"]);
@@ -1315,11 +1329,30 @@
       children.push(h("div", { class: "plenti-confirm-actions" }, [closeButton]));
       overlay.appendChild(h("div", { class: "plenti-media-modal plenti-confirm-dialog plenti-newitem-dialog", role: "dialog", "aria-modal": "true" }, children));
     } else {
+      var search = h("input", { class: "plenti-component-search", type: "search", placeholder: "Search components…", "aria-label": "Search components" }, []);
+      search.addEventListener("input", function () {
+        var query = search.value.trim().toLowerCase();
+        var visible = 0;
+        Array.prototype.forEach.call(grid.querySelectorAll(".plenti-component-choice"), function (choice) {
+          var match = choice.getAttribute("data-component").toLowerCase().includes(query);
+          choice.style.display = match ? "block" : "none";
+          if (match) visible++;
+        });
+        empty.style.display = visible ? "none" : "block";
+      });
       overlay.appendChild(h("div", { class: "plenti-component-dialog", role: "dialog", "aria-modal": "true", "aria-label": title }, [
-        h("div", { class: "plenti-component-dialog-header" }, [title, h("button", { class: "plenti-media-close", onclick: close, title: "Close", "aria-label": "Close" }, ["×"])]), grid
+        h("div", { class: "plenti-component-dialog-header" }, [title, h("button", { class: "plenti-media-close", onclick: close, title: "Close", "aria-label": "Close" }, ["×"])]), search, grid
       ]));
     }
     document.body.appendChild(overlay);
+    overlay.querySelectorAll(".plenti-component-preview iframe").forEach(function (iframe) {
+      scalePreview(iframe);
+      if (typeof ResizeObserver !== "undefined") {
+        var observer = new ResizeObserver(function () { scalePreview(iframe); });
+        observer.observe(iframe.parentNode);
+        iframe._plentiResizeObserver = observer;
+      }
+    });
   }
 
   function renderTray(tray, statusEl) {

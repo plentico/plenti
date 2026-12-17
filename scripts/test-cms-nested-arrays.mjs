@@ -12,9 +12,14 @@ class Element {
         this.attributes = {};
         this.textContent = '';
     }
-    appendChild(child) { this.children.push(child); return child; }
+    appendChild(child) { this.children.push(child); if (child && typeof child === 'object') child.parentNode = this; return child; }
     addEventListener(name, handler) { (this.listeners ||= {})[name] = handler; }
     setAttribute(name, value) { this.attributes[name] = value; }
+    getAttribute(name) { return this.attributes[name]; }
+    querySelectorAll(selector) {
+        const className = selector.split(' ').pop().slice(1);
+        return descendants(this, node => node.className?.split(/\s+/).includes(className));
+    }
     set innerHTML(value) { if (value === '') this.children = []; }
 }
 const text = node => node.text ? node.text : [node.textContent, ...node.children.map(text)].join('');
@@ -67,7 +72,7 @@ window.arrayTest.state.data = {
     componentSchemas: {
         hero: { headline: { type: 'textarea', options: { label: 'Hero heading' } } },
     },
-    componentPreviews: {},
+    componentPreviews: { hero: '<h1>Hero</h1>', cta: '<button>CTA</button>' },
 };
 const components = [{ name: 'hero', fields: { headline: 'Welcome' } }];
 const componentRoot = window.arrayTest.renderArrayField(tray, null, 'components', 'components', components, () => {}, {
@@ -78,6 +83,23 @@ assert.equal(descendants(componentRoot, node => node.tag === 'textarea').length,
 byClass(componentRoot, 'plenti-array-add')[0].listeners.click();
 const pickerText = text(document.body);
 assert.ok(byClass(document.body, 'plenti-component-choice').length === 2, 'allowed components populate the plus-button picker');
+const preview = byClass(document.body, 'plenti-component-preview')[0];
+preview.clientWidth = 240;
+preview.clientHeight = 180;
+const previewFrame = preview.children[0];
+previewFrame.listeners.load();
+assert.equal(previewFrame.style.width, '1200px', 'preview uses a desktop-width viewport');
+assert.equal(previewFrame.style.height, '900px', 'preview height compensates for its scale');
+assert.equal(previewFrame.style.transform, 'scale(0.2)', 'desktop preview scales to the available card width');
 assert.equal(pickerText.includes('Use existing component as starting point'), false, 'allowed components do not show the missing-schema fallback');
 assert.equal(pickerText.includes('Missing _fieldtypes.json entry'), false, 'allowed components do not show a schema warning');
+const search = byClass(document.body, 'plenti-component-search')[0];
+assert.equal(search.attributes['aria-label'], 'Search components', 'component picker has an accessible search input');
+search.value = 'CTA';
+search.listeners.input();
+assert.equal(byClass(document.body, 'plenti-component-choice').filter(choice => choice.style.display !== 'none').length, 1, 'component search filters choices case-insensitively');
+search.value = 'missing';
+search.listeners.input();
+assert.equal(byClass(document.body, 'plenti-component-empty')[0].style.display, 'block', 'component search shows an empty state');
 console.log('PASS component array plus button uses allowed components and their field schemas');
+console.log('PASS component picker searches choices and reports empty results');
