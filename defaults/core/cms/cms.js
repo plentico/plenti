@@ -1780,7 +1780,11 @@
 
   function makeTrayResizable(tray) {
     var saved = parseInt(localStorage.getItem("plenti_tray_width"), 10);
-    if (saved) tray.style.width = saved + "px";
+    function setWidth(w) {
+      tray.style.width = w + "px";
+      document.body.style.setProperty("--plenti-tray-width", w + "px");
+    }
+    if (saved) setWidth(saved);
     var handle = h("div", { class: "plenti-tray-resize" }, []);
     handle.addEventListener("mousedown", function (e) {
       e.preventDefault();
@@ -1790,7 +1794,7 @@
       document.body.classList.add("plenti-tray-resizing");
       function onMove(ev) {
         var w = Math.min(640, Math.max(220, ev.clientX - grabOffset));
-        tray.style.width = w + "px";
+        setWidth(w);
       }
       function onUp() {
         document.body.classList.remove("plenti-tray-resizing");

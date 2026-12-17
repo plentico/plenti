@@ -22,7 +22,10 @@ class Element {
         this.tag = tag;
         this.children = [];
         this.classList = new ClassList();
-        this.style = {};
+        this.style = {
+            values: {},
+            setProperty(name, value) { this.values[name] = value; },
+        };
         this.attributes = {};
         this.textContent = '';
     }
@@ -59,7 +62,10 @@ async function scenario(reactiveBody, trayOpen = false) {
     const body = new Element('body');
     body.className = 'site-class';
     let container = new Element('div');
-    const storage = new Map([['plenti_cms_local_logout', '1']]);
+    const storage = new Map([
+        ['plenti_cms_local_logout', '1'],
+        ['plenti_tray_width', '410'],
+    ]);
     if (trayOpen) storage.set('plenti_cms_open_tray', '1');
     const localStorage = {
         getItem: key => storage.get(key) || null,
@@ -106,6 +112,9 @@ async function scenario(reactiveBody, trayOpen = false) {
     const document = {
         readyState: 'complete',
         body,
+        listeners: {},
+        addEventListener(name, handler) { this.listeners[name] = handler; },
+        removeEventListener(name) { delete this.listeners[name]; },
         createElement: tag => new Element(tag),
         createTextNode: text => ({ text }),
         querySelector: selector => selector === '[plenti-cms]' ? container : null,
@@ -135,6 +144,19 @@ async function scenario(reactiveBody, trayOpen = false) {
     assert.ok(container.querySelector('.plenti-admin-bar'), 'admin bar mounted');
     assert.equal(window.cmsTest.state.trayOpen, trayOpen, 'tray state restored after navigation');
     assert.equal(body.classList.contains('plenti-tray-open'), trayOpen, 'restored tray body class');
+    const tray = descendants(container, node => node.classList?.contains('plenti-admin-tray'))[0];
+    const resizeHandle = descendants(tray, node => node.classList?.contains('plenti-tray-resize'))[0];
+    assert.equal(tray.style.width, '410px', 'saved tray width restored');
+    assert.equal(body.style.values['--plenti-tray-width'], '410px', 'site offset follows saved tray width');
+    tray.getBoundingClientRect = () => ({ right: 410 });
+    resizeHandle.listeners.mousedown({ clientX: 410, preventDefault() {} });
+    assert.ok(body.classList.contains('plenti-tray-resizing'));
+    document.listeners.mousemove({ clientX: 460 });
+    assert.equal(tray.style.width, '460px', 'drag resizes the tray');
+    assert.equal(body.style.values['--plenti-tray-width'], '460px', 'drag resizes the site offset');
+    document.listeners.mouseup();
+    assert.equal(storage.get('plenti_tray_width'), '460', 'resized width saved');
+    assert.equal(body.classList.contains('plenti-tray-resizing'), false);
     window.user.logout();
     assert.equal(body.classList.contains('plenti-admin-active'), false, 'logged out');
     window.user.login();
