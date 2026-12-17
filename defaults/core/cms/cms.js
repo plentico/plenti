@@ -1383,7 +1383,7 @@
     }
     var schema = (state.data.schemas && state.data.schemas[item.type]) || {};
     var saveBtn = h("button", {
-      class: "plenti-btn primary",
+      class: "plenti-btn primary plenti-tray-save",
       onclick: function () { saveTray(statusEl); }
     }, ["Save"]);
     var mode = state.trayJsonMode ? "json" : state.trayInfoMode ? "info" : state.traySettingsMode ? "settings" : "form";
@@ -1438,14 +1438,14 @@
       });
     }
     tray.appendChild(h("div", { class: "plenti-admin-actions" }, [
-      h("button", {
+      state.traySettingsMode ? null : h("button", {
         class: "plenti-btn danger",
         title: "Delete this page",
         onclick: function () { deleteTrayPage(statusEl); }
       }, [icon("trash"), h("span", {}, ["Delete"])]),
-      saveBtn,
+      state.traySettingsMode ? null : saveBtn,
       h("button", {
-        class: "plenti-btn",
+        class: "plenti-btn plenti-tray-close",
         onclick: function () { setTrayOpen(false); }
       }, ["Close"])
     ]));

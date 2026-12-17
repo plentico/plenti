@@ -768,6 +768,8 @@ body.plenti-tray-resizing .plenti-admin-tray {
   gap: 8px;
   margin-top: 16px;
 }
+.plenti-admin-tray .plenti-admin-actions .plenti-tray-save { margin-left: auto; }
+body.plenti-tray-settings .plenti-admin-tray .plenti-admin-actions .plenti-tray-close { margin-left: auto; }
 .plenti-admin-tray .plenti-admin-actions .plenti-btn {
   padding: 6px 14px;
   border: 1px solid #cbd5e1;
