@@ -15,6 +15,7 @@
     trayFields: null,  // working copy of the tray's field values
     trayJsonMode: false, // tray shows raw JSON source instead of the form
     trayInfoMode: false, // tray shows page info instead of the form
+    traySettingsMode: false, // tray shows user preferences
     trayOpen: false
   };
 
@@ -1385,9 +1386,9 @@
       class: "plenti-btn primary",
       onclick: function () { saveTray(statusEl); }
     }, ["Save"]);
-    var mode = state.trayJsonMode ? "json" : state.trayInfoMode ? "info" : "form";
+    var mode = state.trayJsonMode ? "json" : state.trayInfoMode ? "info" : state.traySettingsMode ? "settings" : "form";
     var header = h("div", { class: "plenti-tray-header" }, [
-      h("h3", {}, [mode === "json" ? "Code" : mode === "info" ? "Info" : "Form"]),
+      h("h3", {}, [mode === "json" ? "Code" : mode === "info" ? "Info" : mode === "settings" ? "Preferences" : "Form"]),
       h("div", { class: "plenti-tray-tabs" }, [
         h("button", {
           class: "plenti-json-toggle" + (mode === "form" ? " plenti-active" : ""),
@@ -1403,11 +1404,19 @@
           class: "plenti-json-toggle" + (mode === "json" ? " plenti-active" : ""),
           title: "JSON source",
           onclick: function () { setTrayMode(tray, statusEl, "json"); }
-        }, [icon("braces")])
+        }, [icon("braces")]),
+        h("button", {
+          class: "plenti-json-toggle" + (mode === "settings" ? " plenti-active" : ""),
+          title: "Tray preferences",
+          "aria-label": "Tray preferences",
+          onclick: function () { setTrayMode(tray, statusEl, "settings"); }
+        }, [icon("settings")])
       ])
     ]);
     tray.appendChild(header);
-    if (state.trayJsonMode) {
+    if (state.traySettingsMode) {
+      renderTraySettings(tray);
+    } else if (state.trayJsonMode) {
       renderTrayJson(tray, statusEl, saveBtn);
     } else if (state.trayInfoMode) {
       renderTrayInfo(tray, item, statusEl);
@@ -1651,7 +1660,7 @@
   // stages state.pendingFilename, and Save applies the create + delete pair
   // (the commit API has no move action) after warning about route changes.
 
-  // Switch the tray between the form, page-info, and JSON source views.
+  // Switch the tray between the form, page-info, JSON source, and preferences views.
   // Leaving the JSON source requires valid JSON — a broken document can't
   // be left behind.
   function setTrayMode(tray, statusEl, mode) {
@@ -1665,6 +1674,7 @@
     }
     state.trayJsonMode = mode === "json";
     state.trayInfoMode = mode === "info";
+    state.traySettingsMode = mode === "settings";
     renderTray(tray, statusEl);
     syncBodyClasses();
   }
@@ -1725,7 +1735,7 @@
     state.trayOpen = open;
     if (open) sessionStorage.setItem("plenti_cms_open_tray", "1");
     else sessionStorage.removeItem("plenti_cms_open_tray");
-    if (open) { state.trayJsonMode = false; state.trayInfoMode = false; state.trayArrayOpen = {}; state.trayItemOpen = {}; state.pendingFilename = null; } // always reopen in form mode, groups/items default
+    if (open) { state.trayJsonMode = false; state.trayInfoMode = false; state.traySettingsMode = false; state.trayArrayOpen = {}; state.trayItemOpen = {}; state.pendingFilename = null; } // always reopen in form mode, groups/items default
     var tray = document.querySelector(".plenti-admin-tray");
     var toggle = document.querySelector(".plenti-admin-bar .plenti-edit-toggle");
     var label = toggle && toggle.querySelector(".plenti-label");
@@ -1769,13 +1779,50 @@
     chevron: "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><polyline points=\"9 18 15 12 9 6\"/></svg>",
     up: "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12 19V5\"/><polyline points=\"5 12 12 5 19 12\"/></svg>",
     down: "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12 5v14\"/><polyline points=\"19 12 12 19 5 12\"/></svg>",
-    grip: "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"9\" cy=\"6\" r=\"1\"/><circle cx=\"15\" cy=\"6\" r=\"1\"/><circle cx=\"9\" cy=\"12\" r=\"1\"/><circle cx=\"15\" cy=\"12\" r=\"1\"/><circle cx=\"9\" cy=\"18\" r=\"1\"/><circle cx=\"15\" cy=\"18\" r=\"1\"/></svg>"
+    grip: "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"9\" cy=\"6\" r=\"1\"/><circle cx=\"15\" cy=\"6\" r=\"1\"/><circle cx=\"9\" cy=\"12\" r=\"1\"/><circle cx=\"15\" cy=\"12\" r=\"1\"/><circle cx=\"9\" cy=\"18\" r=\"1\"/><circle cx=\"15\" cy=\"18\" r=\"1\"/></svg>",
+    settings: "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.38a2 2 0 0 0-.73-2.73l-.15-.09a2 2 0 0 1-1-1.74v-.51a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z\"/><circle cx=\"12\" cy=\"12\" r=\"3\"/></svg>"
   };
 
   function icon(name) {
     var span = h("span", { class: "plenti-icon" }, []);
     span.innerHTML = ICONS[name];
     return span;
+  }
+
+  function trayPreference(key) {
+    var value = localStorage.getItem("plenti_tray_" + key);
+    if (key === "layout") return value === "overlay" ? "overlay" : "push";
+    return value === "dark" ? "dark" : "light";
+  }
+
+  function syncTrayPreferences() {
+    var classes = document.body.classList;
+    classes.toggle("plenti-tray-overlay", trayPreference("layout") === "overlay");
+    classes.toggle("plenti-tray-dark", trayPreference("theme") === "dark");
+  }
+
+  function setTrayPreference(key, value) {
+    localStorage.setItem("plenti_tray_" + key, value);
+    syncTrayPreferences();
+  }
+
+  function renderTraySettings(tray) {
+    var panel = h("div", { class: "plenti-tray-settings-panel", role: "group", "aria-label": "Editing tray preferences" }, []);
+    function option(key, title, choices) {
+      var select = h("select", {
+        class: "plenti-tray-preference",
+        "data-preference": key,
+        "aria-label": title,
+        value: trayPreference(key),
+        onchange: function (e) { setTrayPreference(key, e.target.value); }
+      }, choices.map(function (choice) {
+        return h("option", { value: choice[0], selected: trayPreference(key) === choice[0] ? "selected" : null }, [choice[1]]);
+      }));
+      panel.appendChild(h("label", { class: "plenti-tray-setting" }, [h("span", {}, [title]), select]));
+    }
+    option("layout", "Layout", [["push", "Push aside"], ["overlay", "Overlay"]]);
+    option("theme", "Theme", [["light", "Light"], ["dark", "Dark"]]);
+    tray.appendChild(panel);
   }
 
   function makeTrayResizable(tray) {
@@ -2739,6 +2786,7 @@
     ]);
     var tray = h("div", { class: "plenti-admin-tray" }, []);
     makeTrayResizable(tray);
+    syncTrayPreferences();
     el.appendChild(bar);
     el.appendChild(tray);
     document.body.classList.add("plenti-admin-active");
@@ -2747,11 +2795,12 @@
   function syncBodyClasses() {
     var authenticated = isAuthenticated();
     var open = authenticated && state.trayOpen;
-    var mode = state.trayJsonMode ? "code" : state.trayInfoMode ? "info" : "form";
+    var mode = state.trayJsonMode ? "code" : state.trayInfoMode ? "info" : state.traySettingsMode ? "settings" : "form";
     var classes = document.body.classList;
+    syncTrayPreferences();
     classes.toggle("plenti-admin-active", authenticated && !!document.querySelector("[plenti-cms]"));
     classes.toggle("plenti-tray-open", open);
-    ["form", "info", "code"].forEach(function (name) {
+    ["form", "info", "code", "settings"].forEach(function (name) {
       classes.toggle("plenti-tray-" + name, open && mode === name);
     });
   }

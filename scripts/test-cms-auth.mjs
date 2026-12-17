@@ -66,7 +66,11 @@ async function scenario(reactiveBody, trayOpen = false) {
         ['plenti_cms_local_logout', '1'],
         ['plenti_tray_width', '410'],
     ]);
-    if (trayOpen) storage.set('plenti_cms_open_tray', '1');
+    if (trayOpen) {
+        storage.set('plenti_cms_open_tray', '1');
+        storage.set('plenti_tray_layout', 'overlay');
+        storage.set('plenti_tray_theme', 'dark');
+    }
     const localStorage = {
         getItem: key => storage.get(key) || null,
         setItem: (key, value) => storage.set(key, String(value)),
@@ -133,7 +137,7 @@ async function scenario(reactiveBody, trayOpen = false) {
         console, URL, setTimeout, clearTimeout,
     };
     let source = await readFile(new URL('../defaults/core/cms/cms.js', import.meta.url), 'utf8');
-    source = source.replace(/\}\)\(\);\s*$/, '  window.cmsTest = { componentDefaults, componentInput, computePath, createItemStub, currentPageItem, isSingleType, liveUpdate, matchesContentSearch, orderedFields, restoreDraft, setTrayOpen, setTrayMode, startingContent, state, syncBodyClasses };\n})();');
+    source = source.replace(/\}\)\(\);\s*$/, '  window.cmsTest = { componentDefaults, componentInput, computePath, createItemStub, currentPageItem, isSingleType, liveUpdate, matchesContentSearch, orderedFields, renderTraySettings, restoreDraft, setTrayOpen, setTrayMode, startingContent, state, syncBodyClasses };\n})();');
     vm.runInNewContext(source, context);
     await new Promise(resolve => setImmediate(resolve));
 
@@ -145,6 +149,34 @@ async function scenario(reactiveBody, trayOpen = false) {
     assert.equal(window.cmsTest.state.trayOpen, trayOpen, 'tray state restored after navigation');
     assert.equal(body.classList.contains('plenti-tray-open'), trayOpen, 'restored tray body class');
     const tray = descendants(container, node => node.classList?.contains('plenti-admin-tray'))[0];
+    assert.equal(body.classList.contains('plenti-tray-overlay'), trayOpen, 'saved overlay layout restored');
+    assert.equal(body.classList.contains('plenti-tray-dark'), trayOpen, 'saved dark theme restored');
+    const settings = new Element('div');
+    window.cmsTest.renderTraySettings(settings);
+    const settingsPanel = descendants(settings, node => node.classList?.contains('plenti-tray-settings-panel'))[0];
+    assert.ok(settingsPanel, 'gear view renders preferences in the tray');
+    const layoutSelect = descendants(settings, node => node.attributes?.['data-preference'] === 'layout')[0];
+    const themeSelect = descendants(settings, node => node.attributes?.['data-preference'] === 'theme')[0];
+    assert.equal(layoutSelect.value, trayOpen ? 'overlay' : 'push', 'layout preference shown');
+    assert.equal(themeSelect.value, trayOpen ? 'dark' : 'light', 'theme preference shown');
+    layoutSelect.value = 'push';
+    layoutSelect.listeners.change({ target: layoutSelect });
+    themeSelect.value = 'light';
+    themeSelect.listeners.change({ target: themeSelect });
+    assert.equal(storage.get('plenti_tray_layout'), 'push', 'layout saved immediately');
+    assert.equal(storage.get('plenti_tray_theme'), 'light', 'theme saved immediately');
+    assert.equal(body.classList.contains('plenti-tray-overlay'), false, 'push aside applies immediately');
+    assert.equal(body.classList.contains('plenti-tray-dark'), false, 'light theme applies immediately');
+    layoutSelect.value = 'overlay';
+    layoutSelect.listeners.change({ target: layoutSelect });
+    themeSelect.value = 'dark';
+    themeSelect.listeners.change({ target: themeSelect });
+    assert.ok(body.classList.contains('plenti-tray-overlay'), 'overlay applies immediately');
+    assert.ok(body.classList.contains('plenti-tray-dark'), 'dark theme applies immediately');
+    layoutSelect.value = 'push';
+    layoutSelect.listeners.change({ target: layoutSelect });
+    themeSelect.value = 'light';
+    themeSelect.listeners.change({ target: themeSelect });
     const resizeHandle = descendants(tray, node => node.classList?.contains('plenti-tray-resize'))[0];
     assert.equal(tray.style.width, '410px', 'saved tray width restored');
     assert.equal(body.style.values['--plenti-tray-width'], '410px', 'site offset follows saved tray width');
@@ -172,6 +204,11 @@ async function scenario(reactiveBody, trayOpen = false) {
     assert.ok(body.classList.contains('plenti-tray-info'));
     assert.equal(body.classList.contains('plenti-tray-form'), false);
     window.cmsTest.state.trayInfoMode = false;
+    window.cmsTest.state.traySettingsMode = true;
+    window.cmsTest.syncBodyClasses();
+    assert.ok(body.classList.contains('plenti-tray-settings'));
+    assert.equal(body.classList.contains('plenti-tray-form'), false);
+    window.cmsTest.state.traySettingsMode = false;
     window.cmsTest.state.trayJsonMode = true;
     window.cmsTest.syncBodyClasses();
     assert.ok(body.classList.contains('plenti-tray-code'));
@@ -279,7 +316,7 @@ async function scenario(reactiveBody, trayOpen = false) {
 
     window.cmsTest.setTrayOpen(false);
     assert.equal(storage.has('plenti_cms_open_tray'), false, 'closed state saved for navigation');
-    for (const name of ['plenti-tray-open', 'plenti-tray-form', 'plenti-tray-info', 'plenti-tray-code']) {
+    for (const name of ['plenti-tray-open', 'plenti-tray-form', 'plenti-tray-info', 'plenti-tray-code', 'plenti-tray-settings']) {
         assert.equal(body.classList.contains(name), false, name + ' removed when tray closes');
     }
 }
