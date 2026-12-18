@@ -46,6 +46,10 @@
     return typeof value === "string" && /^\/?media\/.+\.(jpe?g|png|webp|gif|svg|avif|apng|pdf|msword)$/i.test(value);
   }
 
+  function mediaRelativePath(value) {
+    return String(value || "").replace(/^\/?media\/+/, "");
+  }
+
   function formatMediaValue(selected, pattern) {
     var path = "/" + String(selected || "").replace(/^\/+/, "");
     if (typeof pattern !== "string" || !pattern) return path;
@@ -2304,7 +2308,7 @@
     grid.innerHTML = "";
     var allItems = state.data.media || [];
     var items = allItems.filter(function (m) {
-      var name = m.replace(/^\/+media\/+/, "");
+      var name = mediaRelativePath(m);
       return (!query || name.toLowerCase().indexOf(query.toLowerCase()) !== -1) &&
         (!folder || name.indexOf(folder + "/") === 0);
     });
@@ -2314,7 +2318,7 @@
     }
     items.forEach(function (m) {
       var full = state.data.env.baseurl.replace(/\/$/, "") + "/" + m.replace(/^\/+/, "") + (ver ? "?v=" + ver : "");
-      var name = m.replace(/^\/+media\/+/, "");
+      var name = mediaRelativePath(m);
       grid.appendChild(h("div", {
         class: "plenti-media-item",
         title: m,
@@ -2656,7 +2660,7 @@
     var search = h("input", { class: "plenti-media-search", type: "search", placeholder: "Search files…", "aria-label": "Search media" }, []);
     var folders = {};
     (state.data.media || []).forEach(function (m) {
-      var name = m.replace(/^\/+media\/+/, "");
+      var name = mediaRelativePath(m);
       var parts = name.split("/");
       parts.pop();
       parts.forEach(function (_, i) { folders[parts.slice(0, i + 1).join("/")] = true; });
@@ -2683,7 +2687,7 @@
         onSelect(m);
         return;
       }
-      var name = m.replace(/^\/+media\/+/, "");
+      var name = mediaRelativePath(m);
       if (isImage(m)) openImageEditor(m, full, name, busted);
       else window.open(full, "_blank");
     }

@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 
 let source = await readFile(new URL('../defaults/core/cms/cms.js', import.meta.url), 'utf8');
-source = source.replace(/\}\)\(\);\s*$/, '  window.fieldTypes = { schemaType, isMediaPath, isStructuredArray, fieldOptions, fieldChoices, fieldInput, referenceValue, referenceItems, applyFieldDefaults, fieldLabel, arrayGroupOpen, formatMediaValue, mediaPreviewPath, setData: data => { state.data = data; } };\n})();');
+source = source.replace(/\}\)\(\);\s*$/, '  window.fieldTypes = { schemaType, isMediaPath, isStructuredArray, fieldOptions, fieldChoices, fieldInput, referenceValue, referenceItems, applyFieldDefaults, fieldLabel, arrayGroupOpen, formatMediaValue, mediaPreviewPath, mediaRelativePath, setData: data => { state.data = data; } };\n})();');
 const window = {};
 vm.runInNewContext(source, {
     window,
@@ -28,7 +28,7 @@ vm.runInNewContext(source, {
         createTextNode(text) { return { nodeType: 3, textContent: text }; },
     },
 });
-const { schemaType, isMediaPath, isStructuredArray, fieldOptions, fieldChoices, fieldInput, referenceValue, referenceItems, applyFieldDefaults, fieldLabel, arrayGroupOpen, formatMediaValue, mediaPreviewPath } = window.fieldTypes;
+const { schemaType, isMediaPath, isStructuredArray, fieldOptions, fieldChoices, fieldInput, referenceValue, referenceItems, applyFieldDefaults, fieldLabel, arrayGroupOpen, formatMediaValue, mediaPreviewPath, mediaRelativePath } = window.fieldTypes;
 
 assert.equal(schemaType({}, 'count', 165), 'number');
 assert.equal(schemaType({}, 'settings', { enabled: true }), 'object');
@@ -52,6 +52,10 @@ assert.throws(() => formatMediaValue('/media/test/new.jpg', '/media/*/*.jpg'), /
 assert.equal(mediaPreviewPath('test/new.jpg', '/media/*'), '/media/test/new.jpg');
 assert.equal(mediaPreviewPath('mypic', '/media/another-folder/*.webp'), '/media/another-folder/mypic.webp');
 assert.equal(mediaPreviewPath('mypic.jpg', '/media/images/*'), '/media/images/mypic.jpg');
+assert.equal(mediaRelativePath('media/images/large/hero.jpg'), 'images/large/hero.jpg');
+assert.equal(mediaRelativePath('/media/docs/guide.pdf'), 'docs/guide.pdf');
+assert.equal(mediaRelativePath('/media/root.jpg'), 'root.jpg');
+console.log('PASS media paths normalize for root and nested folder filters');
 console.log('PASS media patterns save and restore their wildcard values');
 const consequenceRows = [[
     { image: { alt: '', url: '/media/card.jpg' }, title: 'Brain & Body Alterations' },
