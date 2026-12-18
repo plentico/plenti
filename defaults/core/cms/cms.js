@@ -46,35 +46,22 @@
     return typeof value === "string" && /^\/?media\/.+\.(jpe?g|png|webp|gif|svg|avif|apng|pdf|msword)$/i.test(value);
   }
 
-  function formatMediaValue(selected, format) {
+  function formatMediaValue(selected, pattern) {
     var path = "/" + String(selected || "").replace(/^\/+/, "");
-    if (path.indexOf("/media/") !== 0) return selected;
-    var relative = path.slice("/media/".length);
-    var filename = relative.slice(relative.lastIndexOf("/") + 1);
-    var dot = filename.lastIndexOf(".");
-    var values = {
-      path: path,
-      relative: relative,
-      directory: path.slice(0, path.lastIndexOf("/")),
-      filename: filename,
-      name: dot > 0 ? filename.slice(0, dot) : filename,
-      extension: dot > 0 ? filename.slice(dot + 1) : ""
-    };
-    if (typeof format !== "string" || !format) return path;
-    return format.replace(/\{(path|relative|directory|filename|name|extension)\}/g, function (token, key) {
-      return values[key];
-    });
+    if (typeof pattern !== "string" || !pattern) return path;
+    var parts = pattern.split("*");
+    if (parts.length !== 2) throw new Error('Media pattern must contain exactly one "*".');
+    function escapeRegExp(value) { return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
+    var match = path.match(new RegExp("^" + escapeRegExp(parts[0]) + "(.+)" + escapeRegExp(parts[1]) + "$"));
+    if (!match) throw new Error('Selected media "' + path + '" does not match pattern "' + pattern + '".');
+    return match[1];
   }
 
-  // A value template also tells us how to find the original library file for
-  // previews, including fields that store only a filename or basename.
-  function mediaPreviewPath(value, media, format) {
+  // Substituting the saved value back into the pattern gives the preview URL
+  // directly, without guessing directories or searching for duplicate names.
+  function mediaPreviewPath(value, pattern) {
     value = String(value || "");
-    if (format && Array.isArray(media)) {
-      for (var i = 0; i < media.length; i++) {
-        if (formatMediaValue(media[i], format) === value) return mediaPreviewPath(media[i]);
-      }
-    }
+    if (typeof pattern === "string" && pattern.split("*").length === 2) return pattern.replace("*", value);
     if (/^(?:[a-z]+:|\/\/|data:|blob:)/i.test(value)) return value;
     if (/^\/?media\//.test(value)) return "/" + value.replace(/^\/+/, "");
     return "/media/" + value.replace(/^\/+/, "");
@@ -602,7 +589,7 @@
       var preview = h("div", { class: "plenti-media-preview" }, []);
       function renderPreview() {
         preview.innerHTML = "";
-        var previewPath = mediaPreviewPath(value, state.data.media, options.value);
+        var previewPath = mediaPreviewPath(value, options.pattern);
         var full = /^(?:[a-z]+:|\/\/|data:|blob:)/i.test(previewPath)
           ? previewPath
           : state.data.env.baseurl.replace(/\/$/, "") + previewPath;
@@ -611,7 +598,7 @@
           onclick: function () {
             openMediaModal(function (selected) {
               transformMedia(selected, options).then(function (result) {
-                result = formatMediaValue(result, options.value);
+                result = formatMediaValue(result, options.pattern);
                 value = result;
                 onChange(result);
                 renderPreview();

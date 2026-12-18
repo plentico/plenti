@@ -43,15 +43,16 @@ assert.equal(mediaPreviewPath('media/images/main.png'), '/media/images/main.png'
 assert.equal(mediaPreviewPath('/media/images/main.png'), '/media/images/main.png');
 assert.equal(mediaPreviewPath('https://example.com/main.png'), 'https://example.com/main.png');
 assert.equal(formatMediaValue('/media/images/new.png'), '/media/images/new.png');
-assert.equal(formatMediaValue('media/test/new.jpg', '/{relative}'), '/test/new.jpg');
-assert.equal(formatMediaValue('/media/another-folder/mypic.webp', '{name}'), 'mypic');
-assert.equal(formatMediaValue('/media/test/photo.final.jpg', '{directory}/{name}.{extension}'), '/media/test/photo.final.jpg');
-assert.equal(formatMediaValue('/media/test/new.jpg', '{filename}'), 'new.jpg');
-const media = ['media/images/main.png', '/media/test/new.jpg', '/media/another-folder/mypic.webp'];
-assert.equal(mediaPreviewPath('/test/new.jpg', media, '/{relative}'), '/media/test/new.jpg');
-assert.equal(mediaPreviewPath('mypic', media, '{name}'), '/media/another-folder/mypic.webp');
-assert.equal(mediaPreviewPath('new.jpg', media, '{filename}'), '/media/test/new.jpg');
-console.log('PASS media value templates support full, relative, and filename formats');
+assert.equal(formatMediaValue('media/test/new.jpg', '/media/*'), 'test/new.jpg');
+assert.equal(formatMediaValue('/media/another-folder/mypic.webp', '/media/another-folder/*.webp'), 'mypic');
+assert.equal(formatMediaValue('/media/images/mypic.jpg', '/media/images/*.jpg'), 'mypic');
+assert.equal(formatMediaValue('/media/images/mypic.jpg', '/media/images/*'), 'mypic.jpg');
+assert.throws(() => formatMediaValue('/media/test/new.png', '/media/images/*.jpg'), /does not match pattern/);
+assert.throws(() => formatMediaValue('/media/test/new.jpg', '/media/*/*.jpg'), /exactly one/);
+assert.equal(mediaPreviewPath('test/new.jpg', '/media/*'), '/media/test/new.jpg');
+assert.equal(mediaPreviewPath('mypic', '/media/another-folder/*.webp'), '/media/another-folder/mypic.webp');
+assert.equal(mediaPreviewPath('mypic.jpg', '/media/images/*'), '/media/images/mypic.jpg');
+console.log('PASS media patterns save and restore their wildcard values');
 const consequenceRows = [[
     { image: { alt: '', url: '/media/card.jpg' }, title: 'Brain & Body Alterations' },
     { image: { alt: '', url: '/media/card-2.jpg' }, title: 'Public Health' },
