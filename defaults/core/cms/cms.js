@@ -46,25 +46,38 @@
     return typeof value === "string" && /^\/?media\/.+\.(jpe?g|png|webp|gif|svg|avif|apng|pdf|msword)$/i.test(value);
   }
 
-  // Custom media roots (for example /images/photo.jpg) are served from the
-  // media directory too, even though the stored template value omits /media.
-  function mediaPreviewPath(value) {
+  function formatMediaValue(selected, format) {
+    var path = "/" + String(selected || "").replace(/^\/+/, "");
+    if (path.indexOf("/media/") !== 0) return selected;
+    var relative = path.slice("/media/".length);
+    var filename = relative.slice(relative.lastIndexOf("/") + 1);
+    var dot = filename.lastIndexOf(".");
+    var values = {
+      path: path,
+      relative: relative,
+      directory: path.slice(0, path.lastIndexOf("/")),
+      filename: filename,
+      name: dot > 0 ? filename.slice(0, dot) : filename,
+      extension: dot > 0 ? filename.slice(dot + 1) : ""
+    };
+    if (typeof format !== "string" || !format) return path;
+    return format.replace(/\{(path|relative|directory|filename|name|extension)\}/g, function (token, key) {
+      return values[key];
+    });
+  }
+
+  // A value template also tells us how to find the original library file for
+  // previews, including fields that store only a filename or basename.
+  function mediaPreviewPath(value, media, format) {
     value = String(value || "");
+    if (format && Array.isArray(media)) {
+      for (var i = 0; i < media.length; i++) {
+        if (formatMediaValue(media[i], format) === value) return mediaPreviewPath(media[i]);
+      }
+    }
     if (/^(?:[a-z]+:|\/\/|data:|blob:)/i.test(value)) return value;
     if (/^\/?media\//.test(value)) return "/" + value.replace(/^\/+/, "");
     return "/media/" + value.replace(/^\/+/, "");
-  }
-
-  // Keep an existing custom root when a library item replaces the field.
-  // /images/old.jpg + /media/images/new.jpg => /images/new.jpg.
-  function preserveMediaPath(current, selected) {
-    if (!/^\/(?!media\/)/.test(current || "") || !/^\/?media\//.test(selected || "")) return selected;
-    var directory = current.slice(0, current.lastIndexOf("/"));
-    var relative = selected.replace(/^\/?media\//, "");
-    var prefix = directory.replace(/^\/+/, "");
-    if (relative === prefix) relative = "";
-    else if (relative.indexOf(prefix + "/") === 0) relative = relative.slice(prefix.length + 1);
-    return directory + "/" + relative;
   }
 
   /* ---------- Providers ---------- */
@@ -589,15 +602,16 @@
       var preview = h("div", { class: "plenti-media-preview" }, []);
       function renderPreview() {
         preview.innerHTML = "";
-        var full = /^(?:[a-z]+:|\/\/|data:|blob:)/i.test(String(value || ""))
-          ? mediaPreviewPath(value)
-          : state.data.env.baseurl.replace(/\/$/, "") + mediaPreviewPath(value);
+        var previewPath = mediaPreviewPath(value, state.data.media, options.value);
+        var full = /^(?:[a-z]+:|\/\/|data:|blob:)/i.test(previewPath)
+          ? previewPath
+          : state.data.env.baseurl.replace(/\/$/, "") + previewPath;
         preview.appendChild(h("button", {
           type: "button", class: "plenti-media-field", title: "Change media", disabled: common.disabled,
           onclick: function () {
             openMediaModal(function (selected) {
               transformMedia(selected, options).then(function (result) {
-                result = preserveMediaPath(value, result);
+                result = formatMediaValue(result, options.value);
                 value = result;
                 onChange(result);
                 renderPreview();

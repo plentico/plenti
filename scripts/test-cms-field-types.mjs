@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 
 let source = await readFile(new URL('../defaults/core/cms/cms.js', import.meta.url), 'utf8');
-source = source.replace(/\}\)\(\);\s*$/, '  window.fieldTypes = { schemaType, isMediaPath, isStructuredArray, fieldOptions, fieldChoices, fieldInput, referenceValue, referenceItems, applyFieldDefaults, fieldLabel, arrayGroupOpen, mediaPreviewPath, preserveMediaPath, setData: data => { state.data = data; } };\n})();');
+source = source.replace(/\}\)\(\);\s*$/, '  window.fieldTypes = { schemaType, isMediaPath, isStructuredArray, fieldOptions, fieldChoices, fieldInput, referenceValue, referenceItems, applyFieldDefaults, fieldLabel, arrayGroupOpen, formatMediaValue, mediaPreviewPath, setData: data => { state.data = data; } };\n})();');
 const window = {};
 vm.runInNewContext(source, {
     window,
@@ -28,7 +28,7 @@ vm.runInNewContext(source, {
         createTextNode(text) { return { nodeType: 3, textContent: text }; },
     },
 });
-const { schemaType, isMediaPath, isStructuredArray, fieldOptions, fieldChoices, fieldInput, referenceValue, referenceItems, applyFieldDefaults, fieldLabel, arrayGroupOpen, mediaPreviewPath, preserveMediaPath } = window.fieldTypes;
+const { schemaType, isMediaPath, isStructuredArray, fieldOptions, fieldChoices, fieldInput, referenceValue, referenceItems, applyFieldDefaults, fieldLabel, arrayGroupOpen, formatMediaValue, mediaPreviewPath } = window.fieldTypes;
 
 assert.equal(schemaType({}, 'count', 165), 'number');
 assert.equal(schemaType({}, 'settings', { enabled: true }), 'object');
@@ -42,12 +42,16 @@ assert.equal(mediaPreviewPath('/images/main.png'), '/media/images/main.png');
 assert.equal(mediaPreviewPath('media/images/main.png'), '/media/images/main.png');
 assert.equal(mediaPreviewPath('/media/images/main.png'), '/media/images/main.png');
 assert.equal(mediaPreviewPath('https://example.com/main.png'), 'https://example.com/main.png');
-assert.equal(preserveMediaPath('/images/main.png', '/media/images/new.png'), '/images/new.png');
-assert.equal(preserveMediaPath('/images/main.png', 'media/images/new.png'), '/images/new.png');
-assert.equal(preserveMediaPath('/images/main.png', '/media/new.png'), '/images/new.png');
-assert.equal(preserveMediaPath('/media/images/main.png', '/media/images/new.png'), '/media/images/new.png');
-assert.equal(preserveMediaPath('', '/media/images/new.png'), '/media/images/new.png');
-console.log('PASS custom media roots resolve previews and survive replacement');
+assert.equal(formatMediaValue('/media/images/new.png'), '/media/images/new.png');
+assert.equal(formatMediaValue('media/test/new.jpg', '/{relative}'), '/test/new.jpg');
+assert.equal(formatMediaValue('/media/another-folder/mypic.webp', '{name}'), 'mypic');
+assert.equal(formatMediaValue('/media/test/photo.final.jpg', '{directory}/{name}.{extension}'), '/media/test/photo.final.jpg');
+assert.equal(formatMediaValue('/media/test/new.jpg', '{filename}'), 'new.jpg');
+const media = ['media/images/main.png', '/media/test/new.jpg', '/media/another-folder/mypic.webp'];
+assert.equal(mediaPreviewPath('/test/new.jpg', media, '/{relative}'), '/media/test/new.jpg');
+assert.equal(mediaPreviewPath('mypic', media, '{name}'), '/media/another-folder/mypic.webp');
+assert.equal(mediaPreviewPath('new.jpg', media, '{filename}'), '/media/test/new.jpg');
+console.log('PASS media value templates support full, relative, and filename formats');
 const consequenceRows = [[
     { image: { alt: '', url: '/media/card.jpg' }, title: 'Brain & Body Alterations' },
     { image: { alt: '', url: '/media/card-2.jpg' }, title: 'Public Health' },
