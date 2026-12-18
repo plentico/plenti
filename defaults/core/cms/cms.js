@@ -46,6 +46,27 @@
     return typeof value === "string" && /^\/?media\/.+\.(jpe?g|png|webp|gif|svg|avif|apng|pdf|msword)$/i.test(value);
   }
 
+  // Custom media roots (for example /images/photo.jpg) are served from the
+  // media directory too, even though the stored template value omits /media.
+  function mediaPreviewPath(value) {
+    value = String(value || "");
+    if (/^(?:[a-z]+:|\/\/|data:|blob:)/i.test(value)) return value;
+    if (/^\/?media\//.test(value)) return "/" + value.replace(/^\/+/, "");
+    return "/media/" + value.replace(/^\/+/, "");
+  }
+
+  // Keep an existing custom root when a library item replaces the field.
+  // /images/old.jpg + /media/images/new.jpg => /images/new.jpg.
+  function preserveMediaPath(current, selected) {
+    if (!/^\/(?!media\/)/.test(current || "") || !/^\/?media\//.test(selected || "")) return selected;
+    var directory = current.slice(0, current.lastIndexOf("/"));
+    var relative = selected.replace(/^\/?media\//, "");
+    var prefix = directory.replace(/^\/+/, "");
+    if (relative === prefix) relative = "";
+    else if (relative.indexOf(prefix + "/") === 0) relative = relative.slice(prefix.length + 1);
+    return directory + "/" + relative;
+  }
+
   /* ---------- Providers ---------- */
 
   function getToken() {
@@ -568,12 +589,15 @@
       var preview = h("div", { class: "plenti-media-preview" }, []);
       function renderPreview() {
         preview.innerHTML = "";
-        var full = state.data.env.baseurl.replace(/\/$/, "") + "/" + String(value || "").replace(/^\/+/, "");
+        var full = /^(?:[a-z]+:|\/\/|data:|blob:)/i.test(String(value || ""))
+          ? mediaPreviewPath(value)
+          : state.data.env.baseurl.replace(/\/$/, "") + mediaPreviewPath(value);
         preview.appendChild(h("button", {
           type: "button", class: "plenti-media-field", title: "Change media", disabled: common.disabled,
           onclick: function () {
             openMediaModal(function (selected) {
               transformMedia(selected, options).then(function (result) {
+                result = preserveMediaPath(value, result);
                 value = result;
                 onChange(result);
                 renderPreview();

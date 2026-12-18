@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 
 let source = await readFile(new URL('../defaults/core/cms/cms.js', import.meta.url), 'utf8');
-source = source.replace(/\}\)\(\);\s*$/, '  window.fieldTypes = { schemaType, isMediaPath, isStructuredArray, fieldOptions, fieldChoices, fieldInput, referenceValue, referenceItems, applyFieldDefaults, fieldLabel, arrayGroupOpen, setData: data => { state.data = data; } };\n})();');
+source = source.replace(/\}\)\(\);\s*$/, '  window.fieldTypes = { schemaType, isMediaPath, isStructuredArray, fieldOptions, fieldChoices, fieldInput, referenceValue, referenceItems, applyFieldDefaults, fieldLabel, arrayGroupOpen, mediaPreviewPath, preserveMediaPath, setData: data => { state.data = data; } };\n})();');
 const window = {};
 vm.runInNewContext(source, {
     window,
@@ -28,7 +28,7 @@ vm.runInNewContext(source, {
         createTextNode(text) { return { nodeType: 3, textContent: text }; },
     },
 });
-const { schemaType, isMediaPath, isStructuredArray, fieldOptions, fieldChoices, fieldInput, referenceValue, referenceItems, applyFieldDefaults, fieldLabel, arrayGroupOpen } = window.fieldTypes;
+const { schemaType, isMediaPath, isStructuredArray, fieldOptions, fieldChoices, fieldInput, referenceValue, referenceItems, applyFieldDefaults, fieldLabel, arrayGroupOpen, mediaPreviewPath, preserveMediaPath } = window.fieldTypes;
 
 assert.equal(schemaType({}, 'count', 165), 'number');
 assert.equal(schemaType({}, 'settings', { enabled: true }), 'object');
@@ -38,6 +38,16 @@ assert.equal(schemaType({}, 'hero', 'media/file.txt'), 'text');
 assert.equal(schemaType({ hero: 'text' }, 'hero', '/media/hero.png'), 'text');
 assert.equal(schemaType({ 'settings.count': { type: 'text' } }, 'count', 165, 'settings.count'), 'text');
 assert.equal(isMediaPath('/assets/image.png'), false);
+assert.equal(mediaPreviewPath('/images/main.png'), '/media/images/main.png');
+assert.equal(mediaPreviewPath('media/images/main.png'), '/media/images/main.png');
+assert.equal(mediaPreviewPath('/media/images/main.png'), '/media/images/main.png');
+assert.equal(mediaPreviewPath('https://example.com/main.png'), 'https://example.com/main.png');
+assert.equal(preserveMediaPath('/images/main.png', '/media/images/new.png'), '/images/new.png');
+assert.equal(preserveMediaPath('/images/main.png', 'media/images/new.png'), '/images/new.png');
+assert.equal(preserveMediaPath('/images/main.png', '/media/new.png'), '/images/new.png');
+assert.equal(preserveMediaPath('/media/images/main.png', '/media/images/new.png'), '/media/images/new.png');
+assert.equal(preserveMediaPath('', '/media/images/new.png'), '/media/images/new.png');
+console.log('PASS custom media roots resolve previews and survive replacement');
 const consequenceRows = [[
     { image: { alt: '', url: '/media/card.jpg' }, title: 'Brain & Body Alterations' },
     { image: { alt: '', url: '/media/card-2.jpg' }, title: 'Public Health' },

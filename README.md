@@ -132,7 +132,7 @@ Fields are inferred from their JSON value when possible (`text`, `number`, `bool
 
 **Date and time:** use ISO-compatible `YYYY-MM-DD` defaults for dates and `HH:MM` for times. Dynamic defaults accept `today` or `now`, optionally followed by a day offset such as `today+7` or `today-1`.
 
-**Media:** `media` stores a `/media/...` path. `width` and `height` resize a selected image; with `crop: true`, resizing uses a centered cover crop. `convert` supports `png`, `jpeg`/`jpg`, and `webp`, and `quality` (0–1, default `0.82`) controls lossy output. Transformations are committed to the media library when the image is selected.
+**Media:** `media` normally stores a `/media/...` path. Existing custom roots such as `/images/...` are supported: thumbnails resolve them inside the media directory, and selecting a replacement preserves the custom root. `width` and `height` resize a selected image; with `crop: true`, resizing uses a centered cover crop. `convert` supports `png`, `jpeg`/`jpg`, and `webp`, and `quality` (0–1, default `0.82`) controls lossy output. Transformations are committed to the media library when the image is selected.
 
 **References:** `reference` stores one result and `references` stores an array. `types` restricts content types; omit it to include all types. `search` lists dot-separated properties searched by the input, for example `"fields.title"` or `"path"`. `result` determines the stored value: `"path"` (the default), a dot-separated property such as `"fields.title"`, or `"*"` for the complete content node.
 
