@@ -14,13 +14,11 @@ import (
 
 // MediaCopy does a direct copy of any media files (e.g. images, PDFs).
 // It returns an index of copied media files for listing in the media browser.
-func MediaCopy(buildPath string) ([]string, error) {
+func MediaCopy(buildPath string, mediaDir string) ([]string, error) {
 
 	defer Benchmark(time.Now(), "Copying media files into build dir")
 
 	Log("\nCopying media files:")
-
-	mediaDir := "media"
 	// Index of copied media files to list them in media browser
 	var index []string
 	// Keep track of number of files copied

@@ -167,7 +167,8 @@ var serveCmd = &cobra.Command{
 		http.HandleFunc("/plenti-media", mediaList)
 
 		// Watch filesystem for changes.
-		serve.Gowatch(buildDir, Build)
+		serveMediaDir = siteConfig.Media
+		serve.Gowatch(buildDir, siteConfig.Media, Build)
 
 		s.Stop()
 
@@ -249,7 +250,7 @@ func FilePathValidation(fl validator.FieldLevel) bool {
 	if strings.HasPrefix(clean, "content/") {
 		return ext == ".json"
 	}
-	if strings.HasPrefix(clean, "media/") {
+	if strings.HasPrefix(clean, currentMediaDir()+"/") {
 		return mediaWriteExtensions[ext]
 	}
 	return false
@@ -309,8 +310,8 @@ func postLocal(w http.ResponseWriter, r *http.Request) {
 			}
 			// Mirror media uploads into the build dir so they can be
 			// previewed immediately (a rebuild would otherwise be required
-			// before /media/<file> resolves).
-			if strings.HasPrefix(change.File, "media/") && serveBuildDir != "" {
+			// before the configured media URL resolves).
+			if strings.HasPrefix(change.File, currentMediaDir()+"/") && serveBuildDir != "" {
 				if err := os.MkdirAll(filepath.Dir(filepath.Join(serveBuildDir, change.File)), 0755); err == nil {
 					_ = os.WriteFile(filepath.Join(serveBuildDir, change.File), contents, 0644)
 				}
@@ -320,7 +321,7 @@ func postLocal(w http.ResponseWriter, r *http.Request) {
 				http.Error(w, "could not delete file", http.StatusInternalServerError)
 				return
 			}
-			if strings.HasPrefix(change.File, "media/") && serveBuildDir != "" {
+			if strings.HasPrefix(change.File, currentMediaDir()+"/") && serveBuildDir != "" {
 				_ = os.Remove(filepath.Join(serveBuildDir, change.File))
 			}
 		}
@@ -330,7 +331,17 @@ func postLocal(w http.ResponseWriter, r *http.Request) {
 // serveBuildDir is the directory the dev server serves from; set in serveCmd.
 var serveBuildDir string
 
-// mediaList returns a JSON index of media files on disk (same "/media/..."
+// serveMediaDir is the configured project-relative media directory.
+var serveMediaDir string
+
+func currentMediaDir() string {
+	if serveMediaDir == "" {
+		return "media"
+	}
+	return serveMediaDir
+}
+
+// mediaList returns a JSON index of media files on disk (same rooted path
 // format as the build-time media index) so the CMS library stays current.
 func mediaList(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
@@ -338,7 +349,7 @@ func mediaList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := []string{}
-	_ = filepath.Walk("media", func(p string, info os.FileInfo, err error) error {
+	_ = filepath.Walk(currentMediaDir(), func(p string, info os.FileInfo, err error) error {
 		if err != nil || info.IsDir() || strings.HasPrefix(info.Name(), ".") {
 			return nil
 		}

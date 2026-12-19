@@ -42,7 +42,7 @@ func TestWriteCmsDataLoadsCollectionAndSingleTypeMetadata(t *testing.T) {
 	}
 
 	buildDir := filepath.Join(projectDir, "public")
-	if err := writeCmsData(buildDir, readers.SiteConfig{}, nil); err != nil {
+	if err := writeCmsData(buildDir, readers.SiteConfig{Media: "assets"}, nil); err != nil {
 		t.Fatal(err)
 	}
 	fileBytes, err := os.ReadFile(filepath.Join(buildDir, "admin", "data.json"))
@@ -52,6 +52,10 @@ func TestWriteCmsDataLoadsCollectionAndSingleTypeMetadata(t *testing.T) {
 	var data cmsData
 	if err := json.Unmarshal(fileBytes, &data); err != nil {
 		t.Fatal(err)
+	}
+
+	if data.Env.Media != "assets" {
+		t.Errorf("CMS media root = %q, want assets", data.Env.Media)
 	}
 
 	for typeName, want := range map[string]string{

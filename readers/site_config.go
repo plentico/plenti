@@ -7,6 +7,8 @@ import (
 	"io/ioutil"
 	"math/rand"
 	"os"
+	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/MakeNowJust/heredoc/v2"
@@ -14,13 +16,14 @@ import (
 
 // SiteConfig is the site's configuration file values.
 type SiteConfig struct {
-	Fingerprint    string                  `json:"fingerprint"`
-	BuildDir       string                  `json:"build"`
-	BaseURL        string                  `json:"baseurl"`
-	Theme          string                  `json:"theme"`
-	BaseLayout     string                  `json:"base_layout"`
-	ThemeConfig    map[string]ThemeOptions `json:"theme_config"`
-	Local          struct {
+	Fingerprint string                  `json:"fingerprint"`
+	BuildDir    string                  `json:"build"`
+	BaseURL     string                  `json:"baseurl"`
+	Media       string                  `json:"media"`
+	Theme       string                  `json:"theme"`
+	BaseLayout  string                  `json:"base_layout"`
+	ThemeConfig map[string]ThemeOptions `json:"theme_config"`
+	Local       struct {
 		Port int `json:"port"`
 	} `json:"local"`
 	Routes   map[string]string `json:"routes"`
@@ -87,6 +90,17 @@ func GetSiteConfig(basePath string) (SiteConfig, string) {
 	if siteConfig.BuildDir == "" {
 		siteConfig.BuildDir = "public"
 	}
+
+	// Use the traditional media folder unless the site opts into another root.
+	if siteConfig.Media == "" {
+		siteConfig.Media = "media"
+	}
+	mediaDir := strings.Trim(filepath.ToSlash(filepath.Clean(siteConfig.Media)), "/")
+	if mediaDir == "" || mediaDir == "." || mediaDir == ".." || strings.HasPrefix(mediaDir, "../") {
+		fmt.Println("Error: The media setting must be a project-relative folder, for example \"assets\".")
+		os.Exit(1)
+	}
+	siteConfig.Media = mediaDir
 
 	// If local server port is not set in config, use default
 	if siteConfig.Local.Port <= 0 {

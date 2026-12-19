@@ -17,6 +17,7 @@ import (
 type envProps struct {
 	Local       bool              `json:"local"`
 	BaseURL     string            `json:"baseurl"`
+	Media       string            `json:"media"`
 	Fingerprint string            `json:"fingerprint"`
 	SiteVars    map[string]any    `json:"sitevars"`
 	Routes      map[string]string `json:"routes"`
@@ -38,6 +39,7 @@ func getEnvProps(siteConfig readers.SiteConfig) envProps {
 	return envProps{
 		Local:       Local,
 		BaseURL:     siteConfig.BaseURL,
+		Media:       siteConfig.Media,
 		Fingerprint: siteConfig.Fingerprint,
 		SiteVars:    siteConfig.SiteVars,
 		Routes:      siteConfig.Routes,

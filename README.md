@@ -132,7 +132,9 @@ Fields are inferred from their JSON value when possible (`text`, `number`, `bool
 
 **Date and time:** use ISO-compatible `YYYY-MM-DD` defaults for dates and `HH:MM` for times. Dynamic defaults accept `today` or `now`, optionally followed by a day offset such as `today+7` or `today-1`.
 
-**Media:** `media` stores the full `/media/...` path by default. If the component template hardcodes part of the URL, mirror it with `options.pattern` and use `*` for the part to store. For example, `"/media/images/*.jpg"` stores only `mypic` from `/media/images/mypic.jpg`, while `"/media/*"` stores `images/mypic.jpg`. The same pattern reconstructs thumbnail URLs directly. Patterns must contain exactly one `*`, and selected/transformed files must match. `width` and `height` resize a selected image; with `crop: true`, resizing uses a centered cover crop. `convert` supports `png`, `jpeg`/`jpg`, and `webp`, and `quality` (0–1, default `0.82`) controls lossy output. Transformations are committed to the media library when the image is selected.
+**Media root:** The optional top-level `media` key in `plenti.json` sets both the source folder and public URL root for CMS-managed files. It defaults to `"media"`. For example, `"media": "assets"` reads and writes `assets/` and produces `/assets/...` URLs, leaving `/media` available for an ordinary page. The folder may be nested (for example, `"static/uploads"`), and the same setting controls local uploads, media previews, and the file watcher.
+
+**Media:** `media` fields store the full path below the configured media root (`/media/...` by default). If the component template hardcodes part of the URL, mirror it with `options.pattern` and use `*` for the part to store. For example, `"/media/images/*.jpg"` stores only `mypic` from `/media/images/mypic.jpg`, while `"/media/*"` stores `images/mypic.jpg`. With `"media": "assets"`, use `"/assets/images/*.jpg"` and `"/assets/*"` instead. The same pattern reconstructs thumbnail URLs directly. Patterns must contain exactly one `*`, and selected/transformed files must match. `width` and `height` resize a selected image; with `crop: true`, resizing uses a centered cover crop. `convert` supports `png`, `jpeg`/`jpg`, and `webp`, and `quality` (0–1, default `0.82`) controls lossy output. Transformations are committed to the media library when the image is selected.
 
 **References:** `reference` stores one result and `references` stores an array. `types` restricts content types; omit it to include all types. `search` lists dot-separated properties searched by the input, for example `"fields.title"` or `"path"`. `result` determines the stored value: `"path"` (the default), a dot-separated property such as `"fields.title"`, or `"*"` for the complete content node.
 
@@ -267,6 +269,7 @@ let upcomingEvents = allContent
 
 - `env.local`: whether the development server is running.
 - `env.baseurl`: the configured site base URL.
+- `env.media`: the configured CMS media folder (without leading or trailing slashes).
 - `env.fingerprint`: a unique value generated for the current build.
 - `env.sitevars`: custom values from `sitevars` in `plenti.json`.
 - `env.routes`: configured content-type route overrides.

@@ -42,12 +42,22 @@
     return IMAGE_EXTS.indexOf(ext) !== -1;
   }
 
+  function escapeRegExp(value) { return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
+
+  function mediaRoot() {
+    return String((state.data && state.data.env.media) || "media").replace(/^\/+|\/+$/g, "");
+  }
+
+  function mediaPath(value) {
+    return mediaRoot() + "/" + String(value || "").replace(/^\/+/, "");
+  }
+
   function isMediaPath(value) {
-    return typeof value === "string" && /^\/?media\/.+\.(jpe?g|png|webp|gif|svg|avif|apng|pdf|msword)$/i.test(value);
+    return typeof value === "string" && new RegExp("^/?" + escapeRegExp(mediaRoot()) + "/.+\\.(jpe?g|png|webp|gif|svg|avif|apng|pdf|msword)$", "i").test(value);
   }
 
   function mediaRelativePath(value) {
-    return String(value || "").replace(/^\/?media\/+/, "");
+    return String(value || "").replace(new RegExp("^/?" + escapeRegExp(mediaRoot()) + "/+"), "");
   }
 
   function formatMediaValue(selected, pattern) {
@@ -55,7 +65,6 @@
     if (typeof pattern !== "string" || !pattern) return path;
     var parts = pattern.split("*");
     if (parts.length !== 2) throw new Error('Media pattern must contain exactly one "*".');
-    function escapeRegExp(value) { return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
     var match = path.match(new RegExp("^" + escapeRegExp(parts[0]) + "(.+)" + escapeRegExp(parts[1]) + "$"));
     if (!match) throw new Error('Selected media "' + path + '" does not match pattern "' + pattern + '".');
     return match[1];
@@ -67,8 +76,8 @@
     value = String(value || "");
     if (typeof pattern === "string" && pattern.split("*").length === 2) return pattern.replace("*", value);
     if (/^(?:[a-z]+:|\/\/|data:|blob:)/i.test(value)) return value;
-    if (/^\/?media\//.test(value)) return "/" + value.replace(/^\/+/, "");
-    return "/media/" + value.replace(/^\/+/, "");
+    if (new RegExp("^/?" + escapeRegExp(mediaRoot()) + "/").test(value)) return "/" + value.replace(/^\/+/, "");
+    return "/" + mediaPath(value);
   }
 
   /* ---------- Providers ---------- */
@@ -2287,11 +2296,11 @@
       onStatus("Uploading " + file.name + "...");
       var reader = new FileReader();
       reader.onload = function () {
-        commit([{ file: "media/" + file.name, action: "upsert", encoding: "base64", contents: reader.result }])
+        commit([{ file: mediaPath(file.name), action: "upsert", encoding: "base64", contents: reader.result }])
           .then(function () {
             state.data.media = state.data.media || [];
-            if (state.data.media.indexOf("/media/" + file.name) === -1) {
-              state.data.media.push("/media/" + file.name);
+            if (state.data.media.indexOf("/" + mediaPath(file.name)) === -1) {
+              state.data.media.push("/" + mediaPath(file.name));
             }
             uploaded++;
             next();
@@ -2558,16 +2567,16 @@
       }
       statusEl.classList.remove("success", "error");
       statusEl.textContent = "Saving...";
-      var ops = [{ file: "media/" + targetName, action: "upsert", encoding: "base64", contents: exportDataURL() }];
+      var ops = [{ file: mediaPath(targetName), action: "upsert", encoding: "base64", contents: exportDataURL() }];
       commit(ops)
         .then(function () {
-          if (thenDelete) return commit([{ file: "media/" + thenDelete, action: "delete" }]);
+          if (thenDelete) return commit([{ file: mediaPath(thenDelete), action: "delete" }]);
         })
         .then(function () {
-          var entry = "/media/" + targetName;
+          var entry = "/" + mediaPath(targetName);
           state.data.media = state.data.media || [];
           if (thenDelete) {
-            var old = ("media/" + thenDelete).replace(/^\/+/, "").replace(/^media\/+/, "media/");
+            var old = mediaPath(thenDelete);
             state.data.media = state.data.media.filter(function (x) {
               return x.replace(/^\/+/, "") !== old;
             });
@@ -2587,7 +2596,7 @@
       var stem = m2 ? m2[1] : base, ext = m2 ? m2[2] : "";
       var taken = (state.data.media || []).map(function (x) { return x.replace(/^\/+/, ""); });
       var i = 2, cand;
-      do { cand = stem + "-" + i + ext; i++; } while (taken.indexOf("media/" + cand) !== -1);
+      do { cand = stem + "-" + i + ext; i++; } while (taken.indexOf(mediaPath(cand)) !== -1);
       return cand;
     }
 
@@ -2695,7 +2704,7 @@
       confirmDialog("Delete " + name + "? This cannot be undone.").then(function (ok) {
         if (!ok) return;
         statusEl.classList.remove("success", "error");
-        commit([{ file: "media/" + name, action: "delete" }])
+        commit([{ file: mediaPath(name), action: "delete" }])
           .then(function () {
             state.data.media = (state.data.media || []).filter(function (x) { return x !== m; });
             busted();
@@ -2719,7 +2728,7 @@
             statusEl.innerHTML = ICONS.check + "Uploaded " + n + " file" + (n > 1 ? "s" : "");
             statusEl.classList.add("success");
             busted();
-            if (onSelect) pick("/media/" + files[files.length - 1].name, "");
+            if (onSelect) pick("/" + mediaPath(files[files.length - 1].name), "");
           }
         });
     }

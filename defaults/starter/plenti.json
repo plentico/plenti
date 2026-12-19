@@ -1,6 +1,7 @@
 {
   "baseurl": "/",
   "build": "public",
+  "media": "media",
   "base_layout": "global/html.pico",
   "routes": {},
   "sitevars": {},

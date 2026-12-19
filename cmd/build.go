@@ -125,7 +125,7 @@ func Build() error {
 	}
 
 	// Directly copy media to the build dir.
-	mediaIndex, err := build.MediaCopy(buildPath)
+	mediaIndex, err := build.MediaCopy(buildPath, siteConfig.Media)
 	if err != nil {
 		log.Fatal("\nError in MediaCopy build step", err)
 	}

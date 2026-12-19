@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 
 let source = await readFile(new URL('../defaults/core/cms/cms.js', import.meta.url), 'utf8');
-source = source.replace(/\}\)\(\);\s*$/, '  window.fieldTypes = { schemaType, isMediaPath, isStructuredArray, fieldOptions, fieldChoices, fieldInput, referenceValue, referenceItems, applyFieldDefaults, fieldLabel, arrayGroupOpen, formatMediaValue, mediaPreviewPath, mediaRelativePath, setData: data => { state.data = data; } };\n})();');
+source = source.replace(/\}\)\(\);\s*$/, '  window.fieldTypes = { schemaType, isMediaPath, isStructuredArray, fieldOptions, fieldChoices, fieldInput, referenceValue, referenceItems, applyFieldDefaults, fieldLabel, arrayGroupOpen, formatMediaValue, mediaPreviewPath, mediaRelativePath, mediaPath, setData: data => { state.data = data; } };\n})();');
 const window = {};
 vm.runInNewContext(source, {
     window,
@@ -28,7 +28,7 @@ vm.runInNewContext(source, {
         createTextNode(text) { return { nodeType: 3, textContent: text }; },
     },
 });
-const { schemaType, isMediaPath, isStructuredArray, fieldOptions, fieldChoices, fieldInput, referenceValue, referenceItems, applyFieldDefaults, fieldLabel, arrayGroupOpen, formatMediaValue, mediaPreviewPath, mediaRelativePath } = window.fieldTypes;
+const { schemaType, isMediaPath, isStructuredArray, fieldOptions, fieldChoices, fieldInput, referenceValue, referenceItems, applyFieldDefaults, fieldLabel, arrayGroupOpen, formatMediaValue, mediaPreviewPath, mediaRelativePath, mediaPath, setData } = window.fieldTypes;
 
 assert.equal(schemaType({}, 'count', 165), 'number');
 assert.equal(schemaType({}, 'settings', { enabled: true }), 'object');
@@ -56,6 +56,18 @@ assert.equal(mediaRelativePath('media/images/large/hero.jpg'), 'images/large/her
 assert.equal(mediaRelativePath('/media/docs/guide.pdf'), 'docs/guide.pdf');
 assert.equal(mediaRelativePath('/media/root.jpg'), 'root.jpg');
 console.log('PASS media paths normalize for root and nested folder filters');
+setData({ env: { media: 'assets' } });
+assert.equal(isMediaPath('/assets/images/hero.jpg'), true);
+assert.equal(isMediaPath('/media/images/hero.jpg'), false);
+assert.equal(mediaRelativePath('/assets/images/large/hero.jpg'), 'images/large/hero.jpg');
+assert.equal(mediaPath('images/large/hero.jpg'), 'assets/images/large/hero.jpg');
+assert.equal(mediaPreviewPath('hero', '/assets/images/*.jpg'), '/assets/images/hero.jpg');
+assert.equal(formatMediaValue('assets/images/hero.jpg', '/assets/images/*.jpg'), 'hero');
+setData({ env: { media: 'static/uploads' } });
+assert.equal(mediaPreviewPath('photo.jpg'), '/static/uploads/photo.jpg');
+assert.equal(mediaRelativePath('static/uploads/images/photo.jpg'), 'images/photo.jpg');
+setData(null);
+console.log('PASS custom and nested media roots drive paths, inference, and patterns');
 console.log('PASS media patterns save and restore their wildcard values');
 const consequenceRows = [[
     { image: { alt: '', url: '/media/card.jpg' }, title: 'Brain & Body Alterations' },

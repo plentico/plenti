@@ -22,7 +22,7 @@ type watcher struct {
 
 type buildFunc func() error
 
-func Gowatch(buildPath string, Build buildFunc) {
+func Gowatch(buildPath string, mediaDir string, Build buildFunc) {
 	// Creates a new file watcher.
 	wtch, err := fsnotify.NewWatcher()
 	// stop here as nothing will be watched
@@ -33,15 +33,15 @@ func Gowatch(buildPath string, Build buildFunc) {
 		// this can error
 		defer wtch.Close()
 		w := &watcher{wtch}
-		w.watch(buildPath, Build)
+		w.watch(buildPath, mediaDir, Build)
 	}()
 
 }
 
 // Watch looks for updates to filesystem to prompt a site rebuild.
-func (w *watcher) watch(buildPath string, Build buildFunc) {
+func (w *watcher) watch(buildPath string, mediaDir string, Build buildFunc) {
 	// Add watchers for project directories.
-	watchingDirs := []string{"core", "content", "layouts", "media", "static"}
+	watchingDirs := []string{"core", "content", "layouts", mediaDir, "static"}
 	for _, dir := range watchingDirs {
 		if _, err := os.Stat(dir); !os.IsNotExist(err) {
 			// The project directory exists, start watching it.
