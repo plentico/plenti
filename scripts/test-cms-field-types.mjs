@@ -4,10 +4,10 @@ import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 
 let source = await readFile(new URL('../defaults/core/cms/cms.js', import.meta.url), 'utf8');
-source = source.replace(/\}\)\(\);\s*$/, '  window.fieldTypes = { schemaType, isMediaPath, isStructuredArray, fieldOptions, fieldChoices, fieldInput, referenceValue, referenceItems, applyFieldDefaults, fieldLabel, arrayGroupOpen, formatMediaValue, mediaPreviewPath, mediaRelativePath, mediaPath, richTextLinkDialog, setData: data => { state.data = data; } };\n})();');
+source = source.replace(/\}\)\(\);\s*$/, '  window.fieldTypes = { schemaType, isMediaPath, isStructuredArray, fieldOptions, fieldChoices, fieldInput, referenceValue, referenceItems, applyFieldDefaults, fieldLabel, arrayGroupOpen, formatMediaValue, mediaPreviewPath, mediaRelativePath, mediaPath, richTextLinkDialog, formatRichHeading, clearRichFormatting, setData: data => { state.data = data; } };\n})();');
 const window = {};
 const execCommands = [];
-const documentBody = { children: [], appendChild(child) { this.children.push(child); } };
+const documentBody = { children: [], appendChild(child) { child.parentElement = this; this.children.push(child); } };
 vm.runInNewContext(source, {
     window,
     document: {
@@ -24,12 +24,13 @@ vm.runInNewContext(source, {
                 attributes: {},
                 listeners: {},
                 style: {},
+                offsetWidth: 300,
                 setAttribute(name, value) { this.attributes[name] = String(value); },
                 getAttribute(name) { return this.attributes[name]; },
                 addEventListener(name, handler) { this.listeners[name] = handler; },
                 focus() {},
                 select() {},
-                click() { if (this.listeners.click) this.listeners.click({ preventDefault() {}, target: this }); },
+                click() { if (this.listeners.click) this.listeners.click({ preventDefault() {}, target: this, currentTarget: this }); },
                 appendChild(child) {
                     assert.equal(child?.nodeType !== undefined, true, 'appendChild only accepts DOM nodes');
                     child.parentElement = this;
@@ -42,7 +43,7 @@ vm.runInNewContext(source, {
         createTextNode(text) { return { nodeType: 3, textContent: text }; },
     },
 });
-const { schemaType, isMediaPath, isStructuredArray, fieldOptions, fieldChoices, fieldInput, referenceValue, referenceItems, applyFieldDefaults, fieldLabel, arrayGroupOpen, formatMediaValue, mediaPreviewPath, mediaRelativePath, mediaPath, richTextLinkDialog, setData } = window.fieldTypes;
+const { schemaType, isMediaPath, isStructuredArray, fieldOptions, fieldChoices, fieldInput, referenceValue, referenceItems, applyFieldDefaults, fieldLabel, arrayGroupOpen, formatMediaValue, mediaPreviewPath, mediaRelativePath, mediaPath, richTextLinkDialog, formatRichHeading, clearRichFormatting, setData } = window.fieldTypes;
 
 assert.equal(schemaType({}, 'count', 165), 'number');
 assert.equal(schemaType({}, 'settings', { enabled: true }), 'object');
@@ -140,21 +141,67 @@ richTextWithToolbar.children[0].children.forEach((button, index) => { if (index 
 assert.deepEqual(execCommands, [
     ['bold', null], ['italic', null], ['underline', null], ['strikethrough', null],
     ['formatBlock', 'h2'], ['formatBlock', 'h3'], ['formatBlock', 'h4'],
-    ['insertUnorderedList', null], ['insertOrderedList', null], ['removeFormat', null],
+    ['insertUnorderedList', null], ['insertOrderedList', null], ['removeFormat', null], ['formatBlock', 'p'],
 ]);
+const heading = { nodeType: 1, tagName: 'H2', closest(selector) { return selector === 'h2, h3, h4' ? this : null; } };
+formatRichHeading({ startContainer: heading }, 'h2');
+assert.deepEqual(execCommands.at(-1), ['formatBlock', 'p'], 'clicking the active heading toggles back to a paragraph');
+formatRichHeading({ startContainer: heading }, 'h3');
+assert.deepEqual(execCommands.at(-1), ['formatBlock', 'h3'], 'a different heading replaces the current heading');
+const list = { nodeType: 1, tagName: 'UL', closest(selector) { return selector === 'ul, ol' ? this : null; } };
+clearRichFormatting({ startContainer: list });
+assert.deepEqual(execCommands.slice(-3), [['removeFormat', null], ['insertUnorderedList', null], ['formatBlock', 'p']], 'clear removes inline formatting, bullets, and block formatting');
 richTextWithToolbar.children[0].children[4].click();
 const linkDialog = documentBody.children.at(-1).children[0];
-assert.equal(linkDialog.children[0].children[1].disabled, true);
-linkDialog.children[2].value = 'https://example.com/docs';
-linkDialog.children[3].children[1].click();
+assert.equal(linkDialog.children.length, 3);
+assert.equal(linkDialog.children[2].disabled, true);
+linkDialog.children[0].value = 'https://example.com/docs';
+linkDialog.children[1].click();
 assert.deepEqual(execCommands.at(-1), ['createLink', 'https://example.com/docs']);
-const existingAnchor = { nodeType: 1, getAttribute() { return '/existing'; }, closest() { return this; } };
-richTextLinkDialog(richTextWithToolbar.children[1], { commonAncestorContainer: existingAnchor }, () => {});
+let unlinked = false;
+const existingAnchor = {
+    nodeType: 1,
+    attributes: { href: '/existing' },
+    firstChild: null,
+    parentNode: { removeChild(node) { assert.equal(node, existingAnchor); unlinked = true; } },
+    getAttribute(name) { return this.attributes[name]; },
+    setAttribute(name, value) { this.attributes[name] = value; },
+    closest() { return this; },
+};
+window.innerWidth = 1000;
+richTextLinkDialog(richTextWithToolbar.children[1], { commonAncestorContainer: existingAnchor }, () => {}, { getBoundingClientRect() { return { left: 200, width: 80, bottom: 40 }; } });
 const editLinkDialog = documentBody.children.at(-1).children[0];
-assert.equal(editLinkDialog.children[2].value, '/existing');
-assert.equal(editLinkDialog.children[0].children[1].disabled, false);
-editLinkDialog.children[0].children[1].click();
-assert.deepEqual(execCommands.at(-1), ['unlink', null]);
+assert.equal(editLinkDialog.style.left, '90px');
+assert.equal(editLinkDialog.style.top, '50px', 'the compact link popover opens with space below the selected link');
+assert.equal(editLinkDialog.children[0].value, '/existing');
+assert.equal(editLinkDialog.children[2].disabled, false);
+editLinkDialog.children[0].value = '/updated';
+editLinkDialog.children[1].click();
+assert.equal(existingAnchor.getAttribute('href'), '/updated', 'saving edits the existing anchor instead of inserting a nested link');
+richTextLinkDialog(richTextWithToolbar.children[1], { collapsed: true, commonAncestorContainer: existingAnchor }, () => {}, existingAnchor);
+documentBody.children.at(-1).children[0].children[2].click();
+assert.equal(unlinked, true, 'unlink removes the entire anchor with a collapsed cursor');
+const editor = richTextWithToolbar.children[1];
+existingAnchor.getBoundingClientRect = () => ({ left: 200, width: 80, bottom: 40 });
+const autoLinkRange = { collapsed: true, startContainer: existingAnchor, commonAncestorContainer: existingAnchor, cloneRange() { return this; } };
+editor.contains = node => node === existingAnchor;
+window.getSelection = () => ({ rangeCount: 1, anchorNode: existingAnchor, getRangeAt() { return autoLinkRange; } });
+editor.listeners.mouseup();
+const automaticLinkOverlay = documentBody.children.at(-1);
+assert.equal(automaticLinkOverlay.children[0].children[0].value, '/updated', 'clicking an existing link opens its prefilled popover');
+assert.equal(automaticLinkOverlay.children[0].style.left, '90px', 'the popover is centered over the linked text');
+automaticLinkOverlay.click();
+assert.equal(documentBody.children.includes(automaticLinkOverlay), false);
+autoLinkRange.collapsed = false;
+autoLinkRange.getBoundingClientRect = () => ({ left: 300, width: 100, bottom: 60 });
+richTextWithToolbar.children[0].children[4].click();
+const selectedLinkPopover = documentBody.children.at(-1).children[0];
+assert.equal(selectedLinkPopover.style.left, '200px', 'a toolbar-opened popover is centered over the text selection');
+assert.equal(selectedLinkPopover.style.top, '70px', 'a toolbar-opened popover appears below the text selection');
+selectedLinkPopover.children[0].value = '/selection-updated';
+selectedLinkPopover.children[1].click();
+assert.equal(existingAnchor.getAttribute('href'), '/selection-updated');
+delete window.getSelection;
 console.log('PASS rich text commands execute correctly and links use a custom URL dialog with unlink');
 console.log('PASS rich text omits an empty toolbar and preserves the default toolbar');
 const blog = { type: 'blog', path: '/blog/post', fields: { title: 'A post' } };

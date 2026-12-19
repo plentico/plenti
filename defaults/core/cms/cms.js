@@ -455,7 +455,7 @@
       link: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>',
       bullets: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="4" cy="6" r="1.5"/><circle cx="4" cy="12" r="1.5"/><circle cx="4" cy="18" r="1.5"/><path d="M8 5h12v2H8zm0 6h12v2H8zm0 6h12v2H8z"/></svg>',
       ordered: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10 6h11M10 12h11M10 18h11"/><path d="M3 4h2v4M3 8h2M3 12c2-2 3 0 1 1l-1 1h2M3 17h2a1 1 0 0 1 0 2h-1a1 1 0 0 0 0 2h1" stroke-width="1.4"/></svg>',
-      clear: '<span class="plenti-rich-clear">T<span>×</span></span>'
+      clear: '<span class="plenti-rich-clear-icon">T<span>×</span></span>'
     };
     var content = h("span", { class: "plenti-rich-icon", "aria-hidden": "true" }, []);
     content.innerHTML = icons[command] || ('<span class="plenti-rich-heading">' + RICH_TEXT_LABELS[command].replace("Heading ", "H") + '</span>');
@@ -470,43 +470,61 @@
     selection.addRange(range);
   }
 
-  function richTextLinkDialog(editor, range, onChange) {
-    var anchor = null;
-    if (range && range.commonAncestorContainer) {
-      var node = range.commonAncestorContainer;
-      if (node.nodeType === 3) node = node.parentElement;
-      anchor = node && node.closest ? node.closest("a") : null;
-    }
+  function richTextBlock(range, selector) {
+    if (!range) return null;
+    var node = range.startContainer || range.commonAncestorContainer;
+    if (node && node.nodeType === 3) node = node.parentElement;
+    return node && node.closest ? node.closest(selector) : null;
+  }
+
+  function formatRichHeading(range, heading) {
+    var block = richTextBlock(range, "h2, h3, h4");
+    var current = block && block.tagName ? block.tagName.toLowerCase() : "";
+    document.execCommand("formatBlock", false, current === heading ? "p" : heading);
+  }
+
+  function clearRichFormatting(range) {
+    document.execCommand("removeFormat", false, null);
+    var list = richTextBlock(range, "ul, ol");
+    if (list) document.execCommand(list.tagName.toLowerCase() === "ol" ? "insertOrderedList" : "insertUnorderedList", false, null);
+    document.execCommand("formatBlock", false, "p");
+  }
+
+  function richTextLinkDialog(editor, range, onChange, anchorElement) {
+    var anchor = richTextBlock(range, "a");
+    var saveIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>';
+    var unlinkIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m18.8 13.1 1.7-1.7a5 5 0 0 0-7-7l-1.7 1.7M5.2 10.9l-1.7 1.7a5 5 0 0 0 7 7l1.7-1.7M8 12h8M3 3l18 18"/></svg>';
     var input = h("input", { class: "plenti-rich-link-input", type: "text", value: anchor ? anchor.getAttribute("href") : "", placeholder: "https://example.com", "aria-label": "Link URL", autocomplete: "off" });
+    var save = h("button", { class: "plenti-rich-link-save", type: "button", title: "Save link", "aria-label": "Save link", onclick: apply }, []);
+    save.innerHTML = saveIcon;
     var unlink = h("button", { class: "plenti-rich-unlink", type: "button", title: "Remove link", "aria-label": "Remove link", onclick: function () {
-      restoreRichSelection(editor, range);
-      document.execCommand("unlink", false, null);
+      if (anchor && anchor.parentNode) {
+        while (anchor.firstChild) anchor.parentNode.insertBefore(anchor.firstChild, anchor);
+        anchor.parentNode.removeChild(anchor);
+      } else {
+        restoreRichSelection(editor, range);
+        document.execCommand("unlink", false, null);
+      }
       onChange(editor.innerHTML);
       close();
-    } }, [richTextIcon("link"), h("span", { "aria-hidden": "true" }, ["×"])]);
+    } }, []);
+    unlink.innerHTML = unlinkIcon;
     unlink.disabled = !anchor;
-    var overlay = h("div", { class: "plenti-rich-link-overlay", onclick: function (e) { if (e.target === overlay) close(); } }, [
-      h("div", { class: "plenti-rich-link-dialog", role: "dialog", "aria-modal": "true", "aria-labelledby": "plenti-rich-link-title" }, [
-        h("div", { class: "plenti-rich-link-header" }, [h("strong", { id: "plenti-rich-link-title" }, ["Link"]), unlink]),
-        h("label", { for: "plenti-rich-link-url" }, ["URL"]),
-        input,
-        h("div", { class: "plenti-rich-link-actions" }, [
-          h("button", { class: "plenti-btn", type: "button", onclick: function () { close(); } }, ["Cancel"]),
-          h("button", { class: "plenti-btn primary", type: "button", onclick: apply }, ["Apply"])
-        ])
-      ])
-    ]);
-    input.id = "plenti-rich-link-url";
+    var dialog = h("div", { class: "plenti-rich-link-dialog", role: "dialog", "aria-label": "Edit link" }, [input, save, unlink]);
+    var overlay = h("div", { class: "plenti-rich-link-overlay", onclick: function (e) { if (e.target === overlay) close(); } }, [dialog]);
     function apply() {
       var url = input.value.trim();
       if (!url) { input.focus(); return; }
-      restoreRichSelection(editor, range);
-      if (range && range.collapsed && !anchor) {
+      if (anchor) {
+        anchor.setAttribute("href", url);
+      } else if (range && range.collapsed) {
+        restoreRichSelection(editor, range);
         var link = h("a", { href: url }, [url]);
         range.insertNode(link);
         range.setStartAfter(link);
         range.collapse(true);
       } else {
+        restoreRichSelection(editor, range);
         document.execCommand("createLink", false, url);
       }
       onChange(editor.innerHTML);
@@ -523,6 +541,12 @@
     }
     document.addEventListener("keydown", onKey, true);
     document.body.appendChild(overlay);
+    if (anchorElement && anchorElement.getBoundingClientRect) {
+      var rect = anchorElement.getBoundingClientRect();
+      var viewportWidth = window.innerWidth || document.documentElement.clientWidth;
+      dialog.style.left = Math.max(8, Math.min(rect.left + rect.width / 2 - dialog.offsetWidth / 2, viewportWidth - dialog.offsetWidth - 8)) + "px";
+      dialog.style.top = (rect.bottom + 10) + "px";
+    }
     input.focus();
     input.select();
   }
@@ -540,7 +564,12 @@
       if (selection.rangeCount && editor.contains(selection.anchorNode)) savedRange = selection.getRangeAt(0).cloneRange();
     }
     editor.addEventListener("keyup", saveSelection);
-    editor.addEventListener("mouseup", saveSelection);
+    editor.addEventListener("mouseup", function () {
+      saveSelection();
+      if (!savedRange || !savedRange.collapsed) return;
+      var anchor = richTextBlock(savedRange, "a");
+      if (anchor) richTextLinkDialog(editor, savedRange, onChange, anchor);
+    });
     editor.addEventListener("focus", saveSelection);
     var buttons = commands.map(function (command) {
       if (RICH_TEXT_COMMANDS.indexOf(command) === -1) return null;
@@ -549,12 +578,16 @@
         onclick: function (e) {
           e.preventDefault();
           saveSelection();
-          if (command === "link") { richTextLinkDialog(editor, savedRange, onChange); return; }
+          if (command === "link") {
+            var target = savedRange && !savedRange.collapsed && savedRange.getBoundingClientRect ? savedRange : e.currentTarget;
+            richTextLinkDialog(editor, savedRange, onChange, target);
+            return;
+          }
           restoreRichSelection(editor, savedRange);
-          if (/^heading[234]$/.test(command)) document.execCommand("formatBlock", false, command.replace("heading", "h"));
+          if (/^heading[234]$/.test(command)) formatRichHeading(savedRange, command.replace("heading", "h"));
           else if (command === "bullets") document.execCommand("insertUnorderedList", false, null);
           else if (command === "ordered") document.execCommand("insertOrderedList", false, null);
-          else if (command === "clear") document.execCommand("removeFormat", false, null);
+          else if (command === "clear") clearRichFormatting(savedRange);
           else document.execCommand(command, false, null);
           onChange(editor.innerHTML);
           saveSelection();

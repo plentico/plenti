@@ -99,24 +99,22 @@
 .plenti-rich-underline { font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
 .plenti-rich-strikethrough { font-weight: 600; text-decoration: line-through; }
 .plenti-rich-heading { font-size: 12px; font-weight: 700; letter-spacing: -.2px; }
-.plenti-rich-clear { position: relative; font-family: Georgia, serif; font-size: 17px; }
-.plenti-rich-clear > span { position: absolute; right: -5px; bottom: -3px; color: #64748b; font-family: var(--plenti-font); font-size: 11px; font-weight: 700; }
+.plenti-rich-clear-icon { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; font-family: Georgia, serif; font-size: 17px; line-height: 18px; }
+.plenti-rich-clear-icon > span { position: absolute; right: -1px; bottom: -1px; color: #64748b; font-family: var(--plenti-font); font-size: 11px; font-weight: 700; line-height: 11px; }
 .plenti-rich-editor { min-height: 140px; padding: 10px 12px; outline: none; line-height: 1.6; }
 .plenti-rich-editor:focus { box-shadow: inset 0 0 0 1px var(--plenti-accent); }
 .plenti-rich-editor h2, .plenti-rich-editor h3, .plenti-rich-editor h4 { margin: .8em 0 .4em; line-height: 1.3; }
 .plenti-rich-editor ul, .plenti-rich-editor ol { padding-left: 1.6em; }
-.plenti-rich-link-overlay { position: fixed; inset: 0; z-index: 10003; display: grid; place-items: center; padding: 20px; background: rgba(15, 23, 42, .45); font-family: var(--plenti-font); }
-.plenti-rich-link-dialog { width: min(400px, 100%); box-sizing: border-box; padding: 18px; border: 1px solid #e2e8f0; border-radius: 8px; background: #fff; box-shadow: 0 20px 50px rgba(15, 23, 42, .22); }
-.plenti-rich-link-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; color: #1e293b; font-size: 16px; }
-.plenti-rich-link-dialog > label { display: block; margin-bottom: 6px; color: #475569; font-size: 12px; font-weight: 600; }
-.plenti-rich-link-input { box-sizing: border-box; width: 100%; padding: 9px 10px; border: 1px solid #cbd5e1; border-radius: 5px; color: #1e293b; font: inherit; font-size: 13px; }
-.plenti-rich-link-input:focus { border-color: var(--plenti-accent); outline: 2px solid rgba(108, 77, 246, .15); }
-.plenti-rich-link-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
-.plenti-rich-unlink { display: inline-flex; align-items: center; gap: 1px; padding: 3px 6px; border: 1px solid transparent; border-radius: 4px; background: transparent; color: #64748b; cursor: pointer; }
-.plenti-rich-unlink:hover:not(:disabled) { border-color: #cbd5e1; background: #f1f5f9; color: #1e293b; }
-.plenti-rich-unlink .plenti-rich-icon { width: 15px; height: 15px; }
-.plenti-rich-unlink > span:last-child { font-size: 15px; font-weight: 700; }
-.plenti-rich-unlink:disabled { opacity: .35; cursor: not-allowed; }
+.plenti-rich-link-overlay { position: fixed; inset: 0; z-index: 10003; font-family: var(--plenti-font); }
+.plenti-rich-link-dialog { position: fixed; top: 8px; left: 8px; display: flex; align-items: center; gap: 2px; box-sizing: border-box; width: 300px; max-width: calc(100vw - 16px); padding: 4px; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; box-shadow: 0 8px 24px rgba(15, 23, 42, .18); }
+.plenti-rich-link-dialog:focus-within { border-color: var(--plenti-accent); box-shadow: 0 0 0 2px rgba(108, 77, 246, .12), 0 8px 24px rgba(15, 23, 42, .18); }
+.plenti-rich-link-input { box-sizing: border-box; min-width: 0; flex: 1; padding: 5px 7px; border: 0; outline: none; background: transparent; color: #1e293b; font: inherit; font-size: 13px; }
+.plenti-rich-link-save, .plenti-rich-unlink { display: inline-flex; flex: 0 0 28px; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 5px; border: 0; border-radius: 4px; background: transparent; color: #64748b; cursor: pointer; }
+.plenti-rich-link-save { color: var(--plenti-accent); }
+.plenti-rich-link-save:hover, .plenti-rich-unlink:hover:not(:disabled) { background: #f1f5f9; color: #1e293b; }
+.plenti-rich-link-save:focus-visible, .plenti-rich-unlink:focus-visible { outline: 2px solid var(--plenti-accent); outline-offset: -1px; }
+.plenti-rich-link-save svg, .plenti-rich-unlink svg { width: 17px; height: 17px; }
+.plenti-rich-unlink:disabled { opacity: .3; cursor: not-allowed; }
 .plenti-reference-search { width: 100%; box-sizing: border-box; padding: 7px; border: 0; border-bottom: 1px solid var(--plenti-border); }
 .plenti-reference-results { max-height: 200px; overflow: auto; padding: 6px; }
 .plenti-reference-option { display: flex; gap: 6px; padding: 4px; }
