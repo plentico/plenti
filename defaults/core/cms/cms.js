@@ -458,7 +458,8 @@
         onChange(editor.innerHTML);
       } }, [names[command] || command]);
     });
-    return h("div", { class: "plenti-rich-text" }, [h("div", { class: "plenti-rich-toolbar" }, buttons), editor]);
+    var children = buttons.length ? [h("div", { class: "plenti-rich-toolbar" }, buttons), editor] : [editor];
+    return h("div", { class: "plenti-rich-text" }, children);
   }
 
   function componentDefaults(name, wrapped) {
