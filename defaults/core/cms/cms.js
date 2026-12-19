@@ -439,26 +439,129 @@
     return h("div", { class: "plenti-reference" }, [search, list]);
   }
 
+  var RICH_TEXT_COMMANDS = ["bold", "italic", "underline", "strikethrough", "link", "heading2", "heading3", "heading4", "bullets", "ordered", "clear"];
+  var RICH_TEXT_LABELS = {
+    bold: "Bold", italic: "Italic", underline: "Underline", strikethrough: "Strikethrough",
+    link: "Link", heading2: "Heading 2", heading3: "Heading 3", heading4: "Heading 4",
+    bullets: "Bulleted list", ordered: "Numbered list", clear: "Clear formatting"
+  };
+
+  function richTextIcon(command) {
+    var icons = {
+      bold: '<span class="plenti-rich-letter plenti-rich-bold">B</span>',
+      italic: '<span class="plenti-rich-letter plenti-rich-italic">I</span>',
+      underline: '<span class="plenti-rich-letter plenti-rich-underline">U</span>',
+      strikethrough: '<span class="plenti-rich-letter plenti-rich-strikethrough">S</span>',
+      link: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>',
+      bullets: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="4" cy="6" r="1.5"/><circle cx="4" cy="12" r="1.5"/><circle cx="4" cy="18" r="1.5"/><path d="M8 5h12v2H8zm0 6h12v2H8zm0 6h12v2H8z"/></svg>',
+      ordered: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10 6h11M10 12h11M10 18h11"/><path d="M3 4h2v4M3 8h2M3 12c2-2 3 0 1 1l-1 1h2M3 17h2a1 1 0 0 1 0 2h-1a1 1 0 0 0 0 2h1" stroke-width="1.4"/></svg>',
+      clear: '<span class="plenti-rich-clear">T<span>×</span></span>'
+    };
+    var content = h("span", { class: "plenti-rich-icon", "aria-hidden": "true" }, []);
+    content.innerHTML = icons[command] || ('<span class="plenti-rich-heading">' + RICH_TEXT_LABELS[command].replace("Heading ", "H") + '</span>');
+    return content;
+  }
+
+  function restoreRichSelection(editor, range) {
+    editor.focus();
+    if (!range || !window.getSelection) return;
+    var selection = window.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+  }
+
+  function richTextLinkDialog(editor, range, onChange) {
+    var anchor = null;
+    if (range && range.commonAncestorContainer) {
+      var node = range.commonAncestorContainer;
+      if (node.nodeType === 3) node = node.parentElement;
+      anchor = node && node.closest ? node.closest("a") : null;
+    }
+    var input = h("input", { class: "plenti-rich-link-input", type: "text", value: anchor ? anchor.getAttribute("href") : "", placeholder: "https://example.com", "aria-label": "Link URL", autocomplete: "off" });
+    var unlink = h("button", { class: "plenti-rich-unlink", type: "button", title: "Remove link", "aria-label": "Remove link", onclick: function () {
+      restoreRichSelection(editor, range);
+      document.execCommand("unlink", false, null);
+      onChange(editor.innerHTML);
+      close();
+    } }, [richTextIcon("link"), h("span", { "aria-hidden": "true" }, ["×"])]);
+    unlink.disabled = !anchor;
+    var overlay = h("div", { class: "plenti-rich-link-overlay", onclick: function (e) { if (e.target === overlay) close(); } }, [
+      h("div", { class: "plenti-rich-link-dialog", role: "dialog", "aria-modal": "true", "aria-labelledby": "plenti-rich-link-title" }, [
+        h("div", { class: "plenti-rich-link-header" }, [h("strong", { id: "plenti-rich-link-title" }, ["Link"]), unlink]),
+        h("label", { for: "plenti-rich-link-url" }, ["URL"]),
+        input,
+        h("div", { class: "plenti-rich-link-actions" }, [
+          h("button", { class: "plenti-btn", type: "button", onclick: function () { close(); } }, ["Cancel"]),
+          h("button", { class: "plenti-btn primary", type: "button", onclick: apply }, ["Apply"])
+        ])
+      ])
+    ]);
+    input.id = "plenti-rich-link-url";
+    function apply() {
+      var url = input.value.trim();
+      if (!url) { input.focus(); return; }
+      restoreRichSelection(editor, range);
+      if (range && range.collapsed && !anchor) {
+        var link = h("a", { href: url }, [url]);
+        range.insertNode(link);
+        range.setStartAfter(link);
+        range.collapse(true);
+      } else {
+        document.execCommand("createLink", false, url);
+      }
+      onChange(editor.innerHTML);
+      close();
+    }
+    function onKey(e) {
+      if (e.key === "Escape") { e.preventDefault(); close(); }
+      if (e.key === "Enter") { e.preventDefault(); apply(); }
+    }
+    function close() {
+      document.removeEventListener("keydown", onKey, true);
+      overlay.remove();
+      editor.focus();
+    }
+    document.addEventListener("keydown", onKey, true);
+    document.body.appendChild(overlay);
+    input.focus();
+    input.select();
+  }
+
   function richTextInput(value, onChange, options) {
     var toolbar = options.toolbar || "all";
-    var commands = toolbar === "all" ? ["bold", "italic", "link", "heading2", "bullets"] : toolbar;
+    var commands = toolbar === "all" ? RICH_TEXT_COMMANDS : toolbar;
     var editor = h("div", { class: "plenti-rich-editor", contenteditable: "true" });
     editor.innerHTML = value || "";
     editor.addEventListener("input", function () { onChange(editor.innerHTML); });
+    var savedRange = null;
+    function saveSelection() {
+      if (!window.getSelection) return;
+      var selection = window.getSelection();
+      if (selection.rangeCount && editor.contains(selection.anchorNode)) savedRange = selection.getRangeAt(0).cloneRange();
+    }
+    editor.addEventListener("keyup", saveSelection);
+    editor.addEventListener("mouseup", saveSelection);
+    editor.addEventListener("focus", saveSelection);
     var buttons = commands.map(function (command) {
-      var names = { bold: "B", italic: "I", link: "Link", heading2: "H2", bullets: "• List" };
-      return h("button", { type: "button", class: "plenti-rich-command", title: command, onclick: function (e) {
-        e.preventDefault(); editor.focus();
-        if (command === "link") {
-          var url = window.prompt("Link URL", "https://");
-          if (url) document.execCommand("createLink", false, url);
-        } else if (command === "heading2") document.execCommand("formatBlock", false, "h2");
-        else if (command === "bullets") document.execCommand("insertUnorderedList", false, null);
-        else document.execCommand(command, false, null);
-        onChange(editor.innerHTML);
-      } }, [names[command] || command]);
-    });
-    var children = buttons.length ? [h("div", { class: "plenti-rich-toolbar" }, buttons), editor] : [editor];
+      if (RICH_TEXT_COMMANDS.indexOf(command) === -1) return null;
+      return h("button", { type: "button", class: "plenti-rich-command plenti-rich-" + command, title: RICH_TEXT_LABELS[command], "aria-label": RICH_TEXT_LABELS[command],
+        onmousedown: function (e) { e.preventDefault(); },
+        onclick: function (e) {
+          e.preventDefault();
+          saveSelection();
+          if (command === "link") { richTextLinkDialog(editor, savedRange, onChange); return; }
+          restoreRichSelection(editor, savedRange);
+          if (/^heading[234]$/.test(command)) document.execCommand("formatBlock", false, command.replace("heading", "h"));
+          else if (command === "bullets") document.execCommand("insertUnorderedList", false, null);
+          else if (command === "ordered") document.execCommand("insertOrderedList", false, null);
+          else if (command === "clear") document.execCommand("removeFormat", false, null);
+          else document.execCommand(command, false, null);
+          onChange(editor.innerHTML);
+          saveSelection();
+        }
+      }, [richTextIcon(command)]);
+    }).filter(Boolean);
+    var children = buttons.length ? [h("div", { class: "plenti-rich-toolbar", role: "toolbar", "aria-label": "Text formatting" }, buttons), editor] : [editor];
     return h("div", { class: "plenti-rich-text" }, children);
   }
 

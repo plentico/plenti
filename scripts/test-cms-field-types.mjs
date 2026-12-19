@@ -4,31 +4,45 @@ import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 
 let source = await readFile(new URL('../defaults/core/cms/cms.js', import.meta.url), 'utf8');
-source = source.replace(/\}\)\(\);\s*$/, '  window.fieldTypes = { schemaType, isMediaPath, isStructuredArray, fieldOptions, fieldChoices, fieldInput, referenceValue, referenceItems, applyFieldDefaults, fieldLabel, arrayGroupOpen, formatMediaValue, mediaPreviewPath, mediaRelativePath, mediaPath, setData: data => { state.data = data; } };\n})();');
+source = source.replace(/\}\)\(\);\s*$/, '  window.fieldTypes = { schemaType, isMediaPath, isStructuredArray, fieldOptions, fieldChoices, fieldInput, referenceValue, referenceItems, applyFieldDefaults, fieldLabel, arrayGroupOpen, formatMediaValue, mediaPreviewPath, mediaRelativePath, mediaPath, richTextLinkDialog, setData: data => { state.data = data; } };\n})();');
 const window = {};
+const execCommands = [];
+const documentBody = { children: [], appendChild(child) { this.children.push(child); } };
 vm.runInNewContext(source, {
     window,
     document: {
         readyState: 'loading',
+        body: documentBody,
         addEventListener() {},
+        removeEventListener() {},
+        execCommand(command, showUI, value) { execCommands.push([command, value]); },
         createElement(tag) {
             return {
                 nodeType: 1,
                 tag,
                 children: [],
-                setAttribute() {},
-                addEventListener() {},
+                attributes: {},
+                listeners: {},
+                style: {},
+                setAttribute(name, value) { this.attributes[name] = String(value); },
+                getAttribute(name) { return this.attributes[name]; },
+                addEventListener(name, handler) { this.listeners[name] = handler; },
+                focus() {},
+                select() {},
+                click() { if (this.listeners.click) this.listeners.click({ preventDefault() {}, target: this }); },
                 appendChild(child) {
                     assert.equal(child?.nodeType !== undefined, true, 'appendChild only accepts DOM nodes');
+                    child.parentElement = this;
                     this.children.push(child);
                     return child;
                 },
+                remove() { if (this.parentElement) this.parentElement.children = this.parentElement.children.filter(child => child !== this); },
             };
         },
         createTextNode(text) { return { nodeType: 3, textContent: text }; },
     },
 });
-const { schemaType, isMediaPath, isStructuredArray, fieldOptions, fieldChoices, fieldInput, referenceValue, referenceItems, applyFieldDefaults, fieldLabel, arrayGroupOpen, formatMediaValue, mediaPreviewPath, mediaRelativePath, mediaPath, setData } = window.fieldTypes;
+const { schemaType, isMediaPath, isStructuredArray, fieldOptions, fieldChoices, fieldInput, referenceValue, referenceItems, applyFieldDefaults, fieldLabel, arrayGroupOpen, formatMediaValue, mediaPreviewPath, mediaRelativePath, mediaPath, richTextLinkDialog, setData } = window.fieldTypes;
 
 assert.equal(schemaType({}, 'count', 165), 'number');
 assert.equal(schemaType({}, 'settings', { enabled: true }), 'object');
@@ -116,6 +130,32 @@ assert.equal(richTextWithoutToolbar.children[0].className, 'plenti-rich-editor')
 const richTextWithToolbar = fieldInput('body', 'rich_text', '', () => {}, {});
 assert.equal(richTextWithToolbar.children[0].className, 'plenti-rich-toolbar');
 assert.equal(richTextWithToolbar.children.length, 2);
+assert.equal(richTextWithToolbar.children[0].children.length, 11);
+assert.deepEqual(Array.from(richTextWithToolbar.children[0].children, button => button.getAttribute('title')), [
+    'Bold', 'Italic', 'Underline', 'Strikethrough', 'Link', 'Heading 2', 'Heading 3', 'Heading 4',
+    'Bulleted list', 'Numbered list', 'Clear formatting',
+]);
+console.log('PASS rich text includes all formatting commands and accessible toolbar labels');
+richTextWithToolbar.children[0].children.forEach((button, index) => { if (index !== 4) button.click(); });
+assert.deepEqual(execCommands, [
+    ['bold', null], ['italic', null], ['underline', null], ['strikethrough', null],
+    ['formatBlock', 'h2'], ['formatBlock', 'h3'], ['formatBlock', 'h4'],
+    ['insertUnorderedList', null], ['insertOrderedList', null], ['removeFormat', null],
+]);
+richTextWithToolbar.children[0].children[4].click();
+const linkDialog = documentBody.children.at(-1).children[0];
+assert.equal(linkDialog.children[0].children[1].disabled, true);
+linkDialog.children[2].value = 'https://example.com/docs';
+linkDialog.children[3].children[1].click();
+assert.deepEqual(execCommands.at(-1), ['createLink', 'https://example.com/docs']);
+const existingAnchor = { nodeType: 1, getAttribute() { return '/existing'; }, closest() { return this; } };
+richTextLinkDialog(richTextWithToolbar.children[1], { commonAncestorContainer: existingAnchor }, () => {});
+const editLinkDialog = documentBody.children.at(-1).children[0];
+assert.equal(editLinkDialog.children[2].value, '/existing');
+assert.equal(editLinkDialog.children[0].children[1].disabled, false);
+editLinkDialog.children[0].children[1].click();
+assert.deepEqual(execCommands.at(-1), ['unlink', null]);
+console.log('PASS rich text commands execute correctly and links use a custom URL dialog with unlink');
 console.log('PASS rich text omits an empty toolbar and preserves the default toolbar');
 const blog = { type: 'blog', path: '/blog/post', fields: { title: 'A post' } };
 const page = { type: 'pages', path: '/about', fields: { title: 'About' } };
