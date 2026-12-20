@@ -128,7 +128,7 @@ Fields are inferred from their JSON value when possible (`text`, `number`, `bool
 
 **Choice options:** `select` stores a single string; `radio` also stores a single string; `checkbox` stores an array of strings. Use `choices` for the available values and optionally `default` for new drafts.
 
-**Rich text:** `rich_text` stores HTML. Set `toolbar` to an array containing `bold`, `italic`, `underline`, `strikethrough`, `link`, `heading2`, `heading3`, `heading4`, `bullets` (unordered list), `ordered` (numbered list), or `clear` (clear formatting), or use `"all"` for every command. The link button opens a URL dialog with an unlink action. An empty array hides the toolbar. `textarea` provides a plain multiline editor.
+**Rich text:** `rich_text` stores HTML. Set `toolbar` to an array containing `bold`, `italic`, `underline`, `strikethrough`, `link`, `heading2`, `heading3`, `heading4`, `bullets` (unordered list), `numbers` (ordered list), or `clear` (clear formatting), or use `"all"` for every command. The link button opens a URL dialog with an unlink action. An empty array hides the toolbar. `textarea` provides a plain multiline editor.
 
 **Date and time:** use ISO-compatible `YYYY-MM-DD` defaults for dates and `HH:MM` for times. Dynamic defaults accept `today` or `now`, optionally followed by a day offset such as `today+7` or `today-1`.
 

@@ -439,11 +439,11 @@
     return h("div", { class: "plenti-reference" }, [search, list]);
   }
 
-  var RICH_TEXT_COMMANDS = ["bold", "italic", "underline", "strikethrough", "link", "heading2", "heading3", "heading4", "bullets", "ordered", "clear"];
+  var RICH_TEXT_COMMANDS = ["bold", "italic", "underline", "strikethrough", "link", "heading2", "heading3", "heading4", "bullets", "numbers", "clear"];
   var RICH_TEXT_LABELS = {
     bold: "Bold", italic: "Italic", underline: "Underline", strikethrough: "Strikethrough",
     link: "Link", heading2: "Heading 2", heading3: "Heading 3", heading4: "Heading 4",
-    bullets: "Bulleted list", ordered: "Numbered list", clear: "Clear formatting"
+    bullets: "Bulleted list", numbers: "Numbered list", clear: "Clear formatting"
   };
 
   function richTextIcon(command) {
@@ -454,7 +454,7 @@
       strikethrough: '<span class="plenti-rich-letter plenti-rich-strikethrough">S</span>',
       link: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>',
       bullets: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="4" cy="6" r="1.5"/><circle cx="4" cy="12" r="1.5"/><circle cx="4" cy="18" r="1.5"/><path d="M8 5h12v2H8zm0 6h12v2H8zm0 6h12v2H8z"/></svg>',
-      ordered: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10 6h11M10 12h11M10 18h11"/><path d="M3 4h2v4M3 8h2M3 12c2-2 3 0 1 1l-1 1h2M3 17h2a1 1 0 0 1 0 2h-1a1 1 0 0 0 0 2h1" stroke-width="1.4"/></svg>',
+      numbers: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10 6h11M10 12h11M10 18h11"/><path d="M3 4h2v4M3 8h2M3 12c2-2 3 0 1 1l-1 1h2M3 17h2a1 1 0 0 1 0 2h-1a1 1 0 0 0 0 2h1" stroke-width="1.4"/></svg>',
       clear: '<span class="plenti-rich-clear-icon">T<span>×</span></span>'
     };
     var content = h("span", { class: "plenti-rich-icon", "aria-hidden": "true" }, []);
@@ -586,7 +586,7 @@
           restoreRichSelection(editor, savedRange);
           if (/^heading[234]$/.test(command)) formatRichHeading(savedRange, command.replace("heading", "h"));
           else if (command === "bullets") document.execCommand("insertUnorderedList", false, null);
-          else if (command === "ordered") document.execCommand("insertOrderedList", false, null);
+          else if (command === "numbers") document.execCommand("insertOrderedList", false, null);
           else if (command === "clear") clearRichFormatting(savedRange);
           else document.execCommand(command, false, null);
           onChange(editor.innerHTML);
