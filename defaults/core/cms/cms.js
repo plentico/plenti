@@ -1777,11 +1777,11 @@
     function addComponent(name) {
       if (typeof name === "object") {
         var copy = JSON.parse(JSON.stringify(name));
-        flip(function () { arr.push(copy); commit(); });
+        flip(function () { arr.push(copy); commit(false); });
         return;
       }
       var component = componentDefaults(name, false);
-      flip(function () { arr.push(component); commit(); });
+      flip(function () { arr.push(component); commit(false); });
     }
     body.appendChild(h("button", {
       class: "plenti-array-add", title: "Add component",
