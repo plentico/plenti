@@ -13,19 +13,43 @@ class Element {
         this.textContent = '';
     }
     appendChild(child) { this.children.push(child); if (child && typeof child === 'object') child.parentNode = this; return child; }
+    replaceChild(child, existing) {
+        const index = this.children.indexOf(existing);
+        this.children[index] = child;
+        child.parentNode = this;
+        existing.parentNode = null;
+        return existing;
+    }
+    insertBefore(child, reference) {
+        this.children = this.children.filter(existing => existing !== child);
+        const index = reference ? this.children.indexOf(reference) : -1;
+        this.children.splice(index < 0 ? this.children.length : index, 0, child);
+        child.parentNode = this;
+        return child;
+    }
+    get nextSibling() { return this.parentNode?.children[this.parentNode.children.indexOf(this) + 1] || null; }
     addEventListener(name, handler) { (this.listeners ||= {})[name] = handler; }
     setAttribute(name, value) { this.attributes[name] = value; }
     getAttribute(name) { return this.attributes[name]; }
     querySelectorAll(selector) {
-        const className = selector.split(' ').pop().slice(1);
-        return descendants(this, node => node.className?.split(/\s+/).includes(className));
+        const className = selector.split(' ').pop().slice(1).split('[')[0];
+        const matches = descendants(this, node => node.className?.split(/\s+/).includes(className));
+        return selector.startsWith(':scope >') ? matches.filter(node => node.parentNode === this) : matches;
     }
+    querySelector(selector) {
+        if (selector.includes('[title=')) {
+            const title = selector.match(/title="([^"]+)"/)[1];
+            return descendants(this, node => node.attributes?.title === title)[0];
+        }
+        return this.querySelectorAll(selector)[0];
+    }
+    getBoundingClientRect() { return { top: this.top || 0 }; }
     set innerHTML(value) { if (value === '') this.children = []; }
 }
 const text = node => node.text ? node.text : [node.textContent, ...node.children.map(text)].join('');
 const descendants = (node, predicate, found = []) => {
     if (predicate(node)) found.push(node);
-    (node.children || []).forEach(child => descendants(child, predicate, found));
+    (node.children || []).forEach(child => { if (child) descendants(child, predicate, found); });
     return found;
 };
 const byClass = (node, name) => descendants(node, child => child.className?.split(/\s+/).includes(name));
@@ -39,7 +63,7 @@ const document = {
 };
 const window = {};
 let source = await readFile(new URL('../defaults/core/cms/cms.js', import.meta.url), 'utf8');
-source = source.replace(/\}\)\(\);\s*$/, '  window.arrayTest = { renderArrayField, componentInput, state };\n})();');
+source = source.replace(/\}\)\(\);\s*$/, '  window.arrayTest = { renderArrayField, componentInput, remapArrayOpenState, state };\n})();');
 vm.runInNewContext(source, { window, document });
 
 const rows = [[
@@ -66,6 +90,39 @@ assert.equal(byClass(root, 'plenti-field').filter(field => text(field.children[0
 console.log('PASS nested arrays render complete reorderable/removable component groups');
 console.log('PASS nested objects render recursively, including null values');
 
+const reorderRows = [{ title: 'First' }, { title: 'Second' }, { title: 'Third' }];
+const beforeReorder = reorderRows.map(item => ({ item }));
+window.arrayTest.state.trayItemOpen = { 'rows': true, 'rows.0': true, 'rows.1': false, 'other.0': true };
+window.arrayTest.state.trayArrayOpen = { 'rows': true, 'rows.0.cards': true, 'rows.2.cards': true };
+reorderRows.unshift(reorderRows.splice(1, 1)[0]);
+window.arrayTest.remapArrayOpenState('rows', beforeReorder, reorderRows);
+assert.equal(JSON.stringify(window.arrayTest.state.trayItemOpen), JSON.stringify({ 'rows': true, 'rows.1': true, 'rows.0': false, 'other.0': true }), 'item expansion follows reordered items and preserves parent state');
+assert.equal(JSON.stringify(window.arrayTest.state.trayArrayOpen), JSON.stringify({ 'rows': true, 'rows.1.cards': true, 'rows.2.cards': true }), 'nested array expansion follows reordered items');
+console.log('PASS recursive array reorders preserve parent, item, and nested group expansion');
+
+const fieldsParent = new Element('div');
+fieldsParent.appendChild(root);
+const fieldsBody = byClass(root, 'plenti-array-items')[1];
+fieldsBody.style.display = '';
+const nestedCards = fieldsBody.children.filter(child => child.className?.split(/\s+/).includes('plenti-array-item'));
+nestedCards.forEach((card, index) => { card.top = index * 100; });
+byClass(nestedCards[1], 'plenti-array-move').find(button => button.attributes.title === 'Move up').listeners.click();
+assert.equal(root.parentNode, fieldsParent, 'reorder does not replace the parent fields component');
+assert.equal(fieldsBody.style.display !== 'none', true, 'reorder preserves parent array expansion');
+assert.deepEqual(Array.from(rows[0], item => item.title), ['Public Health', 'Brain & Body', 'Notes'], 'arrow reorder updates recursive array data');
+assert.deepEqual(fieldsBody.children.filter(child => child.className?.split(/\s+/).includes('plenti-array-item')).map(card => byClass(card, 'plenti-array-item-label')[0].textContent), ['Public Health', 'Brain & Body', 'Notes'], 'in-place reorder updates labels');
+assert.equal(byClass(fieldsBody.children[0], 'plenti-array-move').find(button => button.attributes.title === 'Move up').disabled, true, 'first moved item disables move up');
+assert.equal(byClass(fieldsBody.children[2], 'plenti-array-move').find(button => button.attributes.title === 'Move down').disabled, true, 'last item disables move down');
+console.log('PASS recursive arrow reorder keeps the parent fields component and expansion intact');
+
+let currentCards = fieldsBody.children.filter(child => child.className?.split(/\s+/).includes('plenti-array-item'));
+byClass(currentCards[2], 'plenti-array-move').find(button => button.attributes.title === 'Move up').listeners.click();
+currentCards = fieldsBody.children.filter(child => child.className?.split(/\s+/).includes('plenti-array-item'));
+byClass(currentCards[2], 'plenti-array-move').find(button => button.attributes.title === 'Move up').listeners.click();
+assert.deepEqual(Array.from(rows[0], item => item.title), ['Public Health', 'Brain & Body', 'Notes'], 'repeated moves use each card’s current index, not its original index');
+assert.equal(byClass(root, 'plenti-array-items')[0].children.at(-1).className, 'plenti-array-add', 'repeated reordering always leaves the add button last');
+console.log('PASS repeated recursive reorders use live indexes and preserve add-row position');
+
 const nestedRoot = window.arrayTest.renderArrayField(tray, null, 'nested_rows', 'nested_rows', [[rows[0][0]]], () => {}, {
     image: { type: 'nested' },
 });
@@ -73,6 +130,19 @@ assert.equal(byClass(nestedRoot, 'plenti-field-nested').length, 1, 'nested overr
 assert.equal(byClass(nestedRoot, 'plenti-nested-body').length, 1, 'nested override preserves its indented body styling');
 assert.equal(byClass(nestedRoot, 'plenti-group').length, 0, 'nested override does not render a collapsible group');
 console.log('PASS nested field type preserves the non-collapsible object presentation');
+
+window.arrayTest.state.data = { env: { media: 'media' }, components: { hero: { name: 'hero', fields: { headline: 'Default heading' } } } };
+const addedComponents = [];
+const addRoot = window.arrayTest.renderArrayField(tray, null, 'added_components', 'added_components', addedComponents, () => {}, {
+    added_components: { type: 'component', options: { allowed: ['hero'] } },
+});
+const addParent = new Element('div');
+addParent.appendChild(addRoot);
+byClass(addRoot, 'plenti-array-add')[0].listeners.click();
+assert.equal(addedComponents.length, 1, 'add button inserts a component');
+assert.equal(addParent.children[0] !== addRoot, true, 'add refreshes the affected array group');
+assert.equal(addParent.children[0].className, 'plenti-array', 'replacement remains attached to the original parent');
+console.log('PASS add refreshes only its array group without replacing the parent component');
 
 window.arrayTest.state.data = {
     env: { media: 'media' },

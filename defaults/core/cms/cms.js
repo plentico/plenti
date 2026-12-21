@@ -1312,6 +1312,31 @@
     return !!state.trayItemOpen[path];
   }
 
+  // Expanded state is stored by path, but reordering changes item indexes.
+  // Move every item/group state with its item so open cards and their
+  // ancestors remain open after the tray rerenders.
+  function remapArrayOpenState(path, before, arr) {
+    [state.trayItemOpen, state.trayArrayOpen].forEach(function (paths) {
+      if (!paths) return;
+      var remapped = {};
+      Object.keys(paths).forEach(function (openPath) {
+        if (openPath.indexOf(path + ".") !== 0) {
+          remapped[openPath] = paths[openPath];
+          return;
+        }
+        var suffix = openPath.slice(path.length + 1);
+        var dot = suffix.indexOf(".");
+        var oldIndex = Number(dot === -1 ? suffix : suffix.slice(0, dot));
+        if (!before[oldIndex]) return;
+        var newIndex = arr.indexOf(before[oldIndex].item);
+        if (newIndex === -1) return;
+        remapped[path + "." + newIndex + (dot === -1 ? "" : suffix.slice(dot))] = paths[openPath];
+      });
+      if (paths === state.trayItemOpen) state.trayItemOpen = remapped;
+      else state.trayArrayOpen = remapped;
+    });
+  }
+
   // Renders one value inside an array item. Objects use collapsible groups by
   // default; the explicit nested type retains the simple indented fieldset.
   function renderArrayItemField(tray, statusEl, path, item, key, commit, schema, onEdit, schemaPath) {
@@ -1391,18 +1416,22 @@
       chevron.title = open ? "Collapse" : "Expand";
       slideToggle(body, open);
     }
-    // FLIP animation helper: records each item card's position before a
-    // mutation, re-renders, then slides cards from old to new positions.
+    // FLIP animation helper: refresh only this array after add/remove so
+    // ancestor components and groups remain mounted and expanded.
     function flip(mutate) {
       var cards = body.querySelectorAll(":scope > .plenti-array-item");
       var before = arr.map(function (it, j) {
         return { item: it, top: cards[j] ? cards[j].getBoundingClientRect().top : 0 };
       });
       mutate();
-      renderTray(tray, statusEl);
-      var grp = tray.querySelector('.plenti-array[data-path="' + path + '"]');
-      if (!grp) return;
-      var newCards = grp.querySelectorAll(":scope > .plenti-array-items > .plenti-array-item");
+      remapArrayOpenState(path, before, arr);
+      var currentRoot = itemsOnly ? body : body.parentNode;
+      var parent = currentRoot.parentNode;
+      if (!parent) return;
+      var replacement = renderArrayField(tray, statusEl, path, label, arr, commit, schema, itemsOnly);
+      parent.replaceChild(replacement, currentRoot);
+      var newBody = itemsOnly ? replacement : replacement.querySelector(":scope > .plenti-array-items");
+      var newCards = newBody.querySelectorAll(":scope > .plenti-array-item");
       arr.forEach(function (it, j) {
         var oldTop = null;
         for (var k = 0; k < before.length; k++) if (before[k].item === it) oldTop = before[k].top;
@@ -1421,6 +1450,41 @@
     function itemCards() {
       return Array.prototype.slice.call(body.querySelectorAll(":scope > .plenti-array-item"));
     }
+    function syncItemCards() {
+      itemCards().forEach(function (card, i) {
+        var header = card.querySelector(":scope > .plenti-array-item-header");
+        var label = header.querySelector(".plenti-array-item-label");
+        label.textContent = arrayItemLabel(arr[i], i);
+        var up = header.querySelector('.plenti-array-move[title="Move up"]');
+        var down = header.querySelector('.plenti-array-move[title="Move down"]');
+        up.disabled = i === 0;
+        down.disabled = i === arr.length - 1;
+      });
+    }
+    // Reorder in place instead of rebuilding the tray. This preserves the
+    // expanded state, animations, and focus of every parent component/group.
+    function reorder(from, to) {
+      if (from < 0 || to < 0 || from >= arr.length || to >= arr.length || from === to) return;
+      var cards = itemCards();
+      if (cards.length !== arr.length) return;
+      var before = arr.map(function (item, i) {
+        return { item: item, top: cards[i] ? cards[i].getBoundingClientRect().top : 0 };
+      });
+      var item = arr.splice(from, 1)[0];
+      arr.splice(to, 0, item);
+      var card = cards[from];
+      var target = cards[to];
+      if (to > from) body.insertBefore(card, target.nextSibling);
+      else body.insertBefore(card, target);
+      remapArrayOpenState(path, before, arr);
+      commit();
+      syncItemCards();
+      itemCards().forEach(function (moved, i) {
+        var oldTop = null;
+        for (var k = 0; k < before.length; k++) if (before[k].item === arr[i]) oldTop = before[k].top;
+        if (oldTop != null) slideIn(moved, oldTop - moved.getBoundingClientRect().top);
+      });
+    }
     function slideIn(el, delta) {
       if (!delta || typeof el.animate !== "function") return;
       el.animate([
@@ -1432,16 +1496,14 @@
     arr.forEach(function (item, i) {
         var itemPath = path + "." + i;
         var itemOpen = arrayItemOpen(itemPath);
-        function rerender() { renderTray(tray, statusEl); }
-        function move(to) {
-          flip(function () {
-            var x = arr.splice(i, 1)[0];
-            arr.splice(to, 0, x);
-            commit();
-          });
+        function currentIndex() { return itemCards().indexOf(card); }
+        function currentPath() { return path + "." + currentIndex(); }
+        function move(offset) {
+          var from = currentIndex();
+          reorder(from, from + offset);
         }
         var labelEl = h("span", { class: "plenti-array-item-label" }, [arrayItemLabel(item, i)]);
-        function onEdit() { labelEl.textContent = arrayItemLabel(item, i); }
+        function onEdit() { labelEl.textContent = arrayItemLabel(item, currentIndex()); }
         var itemChevron = h("button", {
           class: "plenti-array-chevron plenti-sm" + (itemOpen ? " plenti-open" : ""),
           title: itemOpen ? "Collapse" : "Expand",
@@ -1466,7 +1528,7 @@
         // Toggle in place (no re-render) so the fields slide open/closed.
         function toggleItem() {
           itemOpen = !itemOpen;
-          state.trayItemOpen[itemPath] = itemOpen;
+          state.trayItemOpen[currentPath()] = itemOpen;
           itemChevron.classList.toggle("plenti-open", itemOpen);
           itemChevron.title = itemOpen ? "Collapse" : "Expand";
           slideToggle(fieldsEl, itemOpen);
@@ -1481,18 +1543,18 @@
           h("button", {
             class: "plenti-array-move", title: "Move up",
             disabled: i === 0 ? "disabled" : null,
-            onclick: function () { move(i - 1); }
+            onclick: function () { move(-1); }
           }, [icon("up")]),
           h("button", {
             class: "plenti-array-move", title: "Move down",
             disabled: i === arr.length - 1 ? "disabled" : null,
-            onclick: function () { move(i + 1); }
+            onclick: function () { move(1); }
           }, [icon("down")]),
           h("button", {
             class: "plenti-array-move plenti-array-remove", title: "Remove",
             onclick: function () {
               flip(function () {
-                arr.splice(i, 1);
+                arr.splice(currentIndex(), 1);
                 commit();
               });
             }
@@ -1506,9 +1568,9 @@
           toggleItem();
         });
         header.addEventListener("dragstart", function (e) {
+          dragFrom = currentIndex();
           e.dataTransfer.effectAllowed = "move";
-          e.dataTransfer.setData("text/plain", String(i));
-          dragFrom = i;
+          e.dataTransfer.setData("text/plain", String(dragFrom));
           dragCard = card;
           card.classList.add("plenti-dragging");
         });
@@ -1518,9 +1580,8 @@
           dragCard = null;
           justDragged = true;
           setTimeout(function () { justDragged = false; }, 100);
-          // Array was already reordered live; re-render to sync labels
-          // and arrow disabled states with the new positions.
-          rerender();
+          // reorder() has already synchronized labels and arrow states. Do
+          // not rerender the tray and collapse the item's parent component.
         });
         card.addEventListener("dragover", function (e) {
           if (dragFrom < 0 || !dragCard || card === dragCard) return;
@@ -1539,16 +1600,8 @@
           var mid = rect.top + rect.height / 2;
           if (to > dragFrom && e.clientY < mid) return;
           if (to < dragFrom && e.clientY > mid) return;
-          // Swap preview: physically move the dragged card past this one
-          // and slide this card into the vacated slot.
-          var top = card.getBoundingClientRect().top;
-          if (to > dragFrom) body.insertBefore(dragCard, card.nextSibling);
-          else body.insertBefore(dragCard, card);
-          slideIn(card, top - card.getBoundingClientRect().top);
-          var x = arr.splice(dragFrom, 1)[0];
-          arr.splice(to, 0, x);
+          reorder(dragFrom, to);
           dragFrom = to;
-          commit();
         });
         card.appendChild(header);
         card.appendChild(fieldsEl);
