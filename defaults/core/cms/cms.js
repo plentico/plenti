@@ -1164,6 +1164,16 @@
 
   /* ---------- Inline admin bar (embedded CMS) ---------- */
 
+  // Mirror pagination.path(): the first page of a paginated route drops the
+  // ":paginate(...)" token and a trailing "/page" segment.
+  function pagerBase(path) {
+    var raw = String(path || "");
+    var paginated = /:paginate\([^)]*\)/.test(raw);
+    var base = raw.replace(/:paginate\([^)]*\)/g, "").replace(/\/+$/, "");
+    if (paginated) base = base.replace(/\/page$/, "");
+    return base || "/";
+  }
+
   // Find the content node backing the page currently shown in the browser.
   function currentPageItem() {
     if (state.trayItem && state.trayItem.pendingCreate) return state.trayItem;
@@ -1171,6 +1181,16 @@
     var items = state.data.content || [];
     for (var i = 0; i < items.length; i++) {
       if ((items[i].path || "").replace(/\/+$/, "") === path || items[i].path === path) return items[i];
+    }
+    for (var j = 0; j < items.length; j++) {
+      var raw = items[j].path || "";
+      if (!/:paginate\([^)]*\)/.test(raw)) continue;
+      var base = raw.replace(/:paginate\([^)]*\)/g, "").replace(/\/+$/, "");
+      var first = base.replace(/\/page$/, "") || "/";
+      if (path === first) return items[j];
+      if (base === "" ? /^\/\d+$/.test(path) : path.indexOf(base + "/") === 0 && /^\d+$/.test(path.slice(base.length + 1))) {
+        return items[j];
+      }
     }
     return null;
   }
@@ -2024,14 +2044,18 @@
     var routes = (state.data.env && state.data.env.routes) || {};
     var path = null;
     var parts = relPathNoExt.split("/");
-    var route = routes[type];
+    // A route for this one file wins over the route for its type, as in
+    // data_source.go.
+    var route = routes[relPathNoExt + ".json"];
+    if (route == null) route = routes[type];
     if (route != null) {
       var filename = parts[parts.length - 1];
       if (filename === "_index") filename = "";
       path = route.replace(/:filename/g, filename).replace(/:fields\(([^)]*)\)/g, function (m, name) {
         var v = fields ? fields[name] : null;
         return slugify(v == null ? "" : v);
-      }).replace(/:paginate\([^)]*\)/g, "").replace(/(.)\/$/, "$1");
+      }).replace(/:paginate\([^)]*\)/g, "").replace(/\/+$/, "") || "/";
+      if (/:paginate\([^)]*\)/.test(route)) path = path.replace(/\/page$/, "") || "/";
     }
     if (path == null) {
       if (parts[parts.length - 1] === "_index") {
@@ -2223,7 +2247,8 @@
     // The route may depend on field values (routes in plenti.json) and on the
     // filename; warn and redirect when a save would move the page.
     var newPath = computePath(item.type, filepath.replace(/\.json$/, ""), state.trayFields);
-    return confirmRouteChange(item.path, newPath).then(function (ok) {
+    var oldPath = pagerBase(item.path);
+    return confirmRouteChange(oldPath, newPath).then(function (ok) {
       if (!ok) { retry(); return false; }
       var creating = !!item.pendingCreate;
       statusEl.textContent = "Saving...";
@@ -2247,8 +2272,8 @@
             item.filename = pending;
             state.pendingFilename = null;
           }
-          var pathChanged = newPath !== item.path;
-          item.path = newPath;
+          var pathChanged = newPath !== oldPath;
+          if (pathChanged) item.path = newPath;
           statusEl.innerHTML = ICONS.check + "Saved";
           statusEl.classList.add("success");
           state.traySaving = false;
@@ -2763,11 +2788,11 @@
               class: "plenti-content-item",
               onclick: function () {
                 sessionStorage.setItem("plenti_cms_open_tray", "1");
-                window.location.href = item.path;
+                window.location.href = pagerBase(item.path);
               }
             }, [
               icon("file"),
-              h("span", { class: "plenti-content-path" }, [item.path]),
+              h("span", { class: "plenti-content-path" }, [pagerBase(item.path)]),
               h("span", { class: "plenti-content-file" }, [item.filepath])
             ]);
           })(c);
