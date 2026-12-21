@@ -90,6 +90,7 @@ async function scenario(reactiveBody, trayOpen = false) {
             },
         },
         dispatchEvent() {},
+        innerHeight: 900,
     };
     Object.defineProperty(window.Pattr, 'data', {
         get: () => data,
@@ -243,6 +244,8 @@ async function scenario(reactiveBody, trayOpen = false) {
     const previewTarget = new Element('section');
     previewTarget.scrollCalls = [];
     previewTarget.scrollIntoView = options => previewTarget.scrollCalls.push(options);
+    previewTarget.bounds = { top: 0, bottom: 1200 };
+    previewTarget.getBoundingClientRect = () => previewTarget.bounds;
     previewTarget.setAttribute('p-for-key', 's1:1');
     previewTarget.setAttribute('p-comp-node', './components/hero.pico');
     window.cmsTest.state.trayFields = { sections: [
@@ -269,18 +272,22 @@ async function scenario(reactiveBody, trayOpen = false) {
     const previewField = new Element('div');
     window.cmsTest.bindPreviewFocus(previewField, 'sections.1.fields.headline');
     previewField.listeners.focusin();
-    assert.equal(previewTarget.scrollCalls.length, 2, 'focusing an input scrolls its section before any edit');
+    assert.equal(previewTarget.scrollCalls.length, 1, 'focusing an already-visible component preserves manual scrolling');
     previewField.listeners.click();
-    assert.equal(previewTarget.scrollCalls.length, 3, 'clicking an open component or focused input also scrolls its section');
+    assert.equal(previewTarget.scrollCalls.length, 1, 'clicking a focused tall component does not recenter it');
     delete componentAnchor.attributes['p-for-key'];
+    window.cmsTest.state.previewFocusKey = null;
     window.cmsTest.focusPreview('sections.1.fields.headline');
-    assert.equal(previewTarget.scrollCalls.length, 4, 'preview targeting survives Pattr removing anchor keys after a live edit');
+    assert.equal(previewTarget.scrollCalls.length, 2, 'preview targeting survives Pattr removing anchor keys after a live edit');
     previewSelect.value = 'manual';
     previewSelect.listeners.change({ target: previewSelect });
     window.cmsTest.focusPreview('sections.1.fields.headline');
-    assert.equal(previewTarget.scrollCalls.length, 4, 'manual scroll leaves the preview position unchanged');
+    assert.equal(previewTarget.scrollCalls.length, 2, 'manual scroll leaves the preview position unchanged');
     previewSelect.value = 'autofocus';
     previewSelect.listeners.change({ target: previewSelect });
+    previewTarget.bounds = { top: -1300, bottom: -100 };
+    window.cmsTest.focusPreview('sections.1.fields.headline');
+    assert.equal(previewTarget.scrollCalls.length, 3, 'editing a component scrolled completely out of view restores its position');
     document.querySelectorAll = () => [];
 
     window.cmsTest.state.data.env.routes = { _index: '/:filename', about: '/:filename', pages: '/:filename' };

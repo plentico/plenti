@@ -1259,10 +1259,21 @@
     if (mode === "manual") return;
     var target = componentPreviewTarget(path) || fieldPreviewTarget(path);
     if (!target || typeof target.scrollIntoView !== "function") return;
-    target.scrollIntoView({
-      behavior: window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
-      block: "center"
-    });
+    var focusKey = (path.match(/^.*?\.\d+/) || [path.split(".")[0]])[0];
+    var sameTarget = state.previewFocusKey === focusKey;
+    state.previewFocusKey = focusKey;
+    state.previewFocusTarget = target;
+    var rect = target.getBoundingClientRect ? target.getBoundingClientRect() : null;
+    var viewportHeight = window.innerHeight || document.documentElement.clientHeight;
+    var partiallyVisible = rect && rect.bottom > 0 && rect.top < viewportHeight;
+    // Editing an already-focused tall component should not undo a manual
+    // adjustment that keeps its top, bottom, or another portion in view.
+    if (!sameTarget || !partiallyVisible) {
+      target.scrollIntoView({
+        behavior: window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+        block: "center"
+      });
+    }
     if (mode !== "highlight") return;
     if (state.previewHighlight && state.previewHighlight !== target) {
       state.previewHighlight.classList.remove("plenti-preview-highlight");
@@ -1935,7 +1946,7 @@
         if (fieldOptions(schema, key).hidden) return;
         if (isStructuredArray(value) && schemaType(schema, key, value) !== "references") {
           tray.appendChild(renderArrayField(tray, statusEl, key, key, value, function (path) {
-            liveUpdate(key, value, path || key);
+            liveUpdate(key, value, path === undefined ? key : path);
           }, schema));
           return;
         }
