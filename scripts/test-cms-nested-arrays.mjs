@@ -54,8 +54,10 @@ assert.equal(byClass(root, 'plenti-array').length, 1, 'outer row group has no re
 assert.equal(byClass(root, 'plenti-array-item').length, 4, 'one row plus three reorderable cards');
 assert.equal(byClass(root, 'plenti-array-items').every(group => group.style.display !== 'none'), true, 'outer cards exclusively control nested content visibility');
 assert.equal(byClass(root, 'plenti-array-remove').length, 4, 'nested cards have remove controls');
-const labels = byClass(root, 'plenti-field-nested').map(field => text(field.children[0]));
-assert.deepEqual(labels, ['image', 'image'], 'object values render labeled nested fieldsets');
+assert.equal(byClass(root, 'plenti-field-nested').length, 0, 'object values do not use the legacy nested fieldset by default');
+assert.equal(byClass(root, 'plenti-group').length, 2, 'object values render collapsible groups by default');
+const labels = byClass(root, 'plenti-group-header').map(field => text(field));
+assert.ok(labels.every(label => label.includes('image')), 'default object groups retain their field labels');
 const scalarLabels = descendants(root, node => node.tag === 'label').map(text);
 for (const name of ['alt', 'height', 'url', 'width', 'title']) {
     assert.ok(scalarLabels.includes(name), name + ' field is rendered');
@@ -64,7 +66,16 @@ assert.equal(byClass(root, 'plenti-field').filter(field => text(field.children[0
 console.log('PASS nested arrays render complete reorderable/removable component groups');
 console.log('PASS nested objects render recursively, including null values');
 
+const nestedRoot = window.arrayTest.renderArrayField(tray, null, 'nested_rows', 'nested_rows', [[rows[0][0]]], () => {}, {
+    image: { type: 'nested' },
+});
+assert.equal(byClass(nestedRoot, 'plenti-field-nested').length, 1, 'nested override preserves the indented object fieldset');
+assert.equal(byClass(nestedRoot, 'plenti-nested-body').length, 1, 'nested override preserves its indented body styling');
+assert.equal(byClass(nestedRoot, 'plenti-group').length, 0, 'nested override does not render a collapsible group');
+console.log('PASS nested field type preserves the non-collapsible object presentation');
+
 window.arrayTest.state.data = {
+    env: { media: 'media' },
     components: {
         hero: { name: 'hero', fields: { headline: 'Default heading' } },
         cta: { name: 'cta', fields: { label: 'Learn more' } },
@@ -79,12 +90,14 @@ window.arrayTest.state.data = {
     },
     componentPreviews: { hero: '<h1>Hero</h1>', cta: '<button>CTA</button>' },
 };
-const components = [{ name: 'hero', fields: { headline: 'Welcome', variant: 'light', layout: 'basic' } }];
+const components = [{ name: 'hero', fields: { headline: 'Welcome', variant: 'light', settings: { layout: 'basic', enabled: true } } }];
 const componentRoot = window.arrayTest.renderArrayField(tray, null, 'components', 'components', components, () => {}, {
     components: { type: 'component', options: { allowed: ['hero', 'cta'] } },
 });
 assert.ok(descendants(componentRoot, node => node.tag === 'label').map(text).includes('Hero heading'), 'array items use their component field schema');
 assert.equal(descendants(componentRoot, node => node.tag === 'textarea').length, 1, 'array items use their component input types');
+assert.ok(byClass(componentRoot, 'plenti-group').length >= 1, 'objects inside components are collapsible groups by default');
+assert.ok(byClass(componentRoot, 'plenti-group-header').map(text).some(label => label.includes('settings')), 'component object groups retain their labels');
 assert.equal(descendants(componentRoot, node => node.tag === 'input' && node.value === 'hero')[0].attributes.disabled, 'disabled', 'component identity fields honor disabled schema options');
 const variantSelect = descendants(componentRoot, node => node.tag === 'select' && node.children.some(child => child.value === 'surface'))[0];
 const layoutSelect = descendants(componentRoot, node => node.tag === 'select' && node.children.some(child => child.value === 'gallery'))[0];

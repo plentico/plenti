@@ -168,6 +168,18 @@ For a single component, use a singular field name such as `"component"` with the
 
 **Other types:** `id` is read-only and generated automatically for new drafts when no default is supplied. `list_text` provides reorderable text inputs with add/remove controls and stores an array of strings. `number` stores a number (or `null` when cleared), and `boolean` stores `true` or `false`. Nested object field types can be declared with dot-separated keys such as `"seo.title"`.
 
+JSON objects become collapsible groups by default, including objects inside components. Use the `nested` field type to display an object's fields in a simple indented fieldset instead:
+
+```json
+{
+  "seo": {
+    "type": "nested",
+    "options": { "label": "SEO settings" }
+  },
+  "seo.description": { "type": "textarea" }
+}
+```
+
 #### Templates
 
 Declare incoming values with `prop` in the frontmatter between `---` fences. Pico supports JavaScript expressions, conditionals, loops, components, and scoped styles:

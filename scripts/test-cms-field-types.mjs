@@ -140,6 +140,15 @@ assert.equal(schemaType(nestedComponentSchema, 'src', 'small.jpg', 'image.src'),
 assert.deepEqual(Array.from(fieldChoices(nestedComponentSchema, 'src', 'image.src')), ['small.jpg', 'large.jpg']);
 console.log('PASS nested component schema paths match their complete relative paths');
 console.log('PASS component fields accept arbitrarily prefixed select schemas');
+const nestedObject = fieldInput('seo', 'nested', { title: 'About', description: 'Description' }, () => {}, {
+    seo: { type: 'nested', options: { label: 'SEO settings' } },
+    'seo.description': { type: 'textarea' },
+});
+assert.equal(nestedObject.className, 'plenti-field-nested', 'nested fields use the legacy field class');
+assert.equal(nestedObject.children[0].children[0].textContent, 'SEO settings');
+assert.equal(nestedObject.children[1].className, 'plenti-nested-body');
+assert.equal(nestedObject.children[1].children[1].children[1].tag, 'textarea', 'nested child overrides still apply');
+console.log('PASS nested object field type renders labeled, non-collapsible fields');
 const primitiveChoices = {
     level: { type: 'select', options: { choices: [1, 2] } },
     enabled: { type: 'select', options: { choices: [true, false] } },

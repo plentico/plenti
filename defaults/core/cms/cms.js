@@ -652,7 +652,11 @@
     var body = h("div", { class: "plenti-component-fields" });
     Object.keys(values).forEach(function (key) {
       if (key === "_component") return;
-      body.appendChild(h("div", { class: "plenti-field" }, [h("label", { hidden: schemaType(componentSchema, key, values[key], key) === "group" ? "hidden" : null }, [fieldLabel(componentSchema, key)]), fieldInput(key, schemaType(componentSchema, key, values[key], key), values[key], function (next) { values[key] = next; onChange(value); }, componentSchema, key)]));
+      var type = schemaType(componentSchema, key, values[key], key);
+      body.appendChild(h("div", { class: "plenti-field" }, [
+        type === "object" || type === "group" || type === "nested" ? null : h("label", {}, [fieldLabel(componentSchema, key)]),
+        fieldInput(key, type, values[key], function (next) { values[key] = next; onChange(value); }, componentSchema, key)
+      ]));
     });
     return h("div", { class: "plenti-component" }, [select, body]);
   }
@@ -805,7 +809,7 @@
 
   function fieldInput(key, type, value, onChange, schema, path) {
     schema = schema || {};
-    path = path || key;
+    path = path === undefined ? key : path;
     var options = fieldOptions(schema, key, path);
     var common = {
       disabled: options.disabled === true || type === "id" ? "disabled" : null,
@@ -879,14 +883,34 @@
       renderPreview();
       return preview;
     }
+    if (type === "nested" && isPlainObject(value)) {
+      var nestedBody = h("div", { class: "plenti-nested-body" }, []);
+      Object.keys(value).forEach(function (nestedKey) {
+        var nestedValue = value[nestedKey];
+        var nestedPath = path ? path + "." + nestedKey : nestedKey;
+        var nestedType = schemaType(schema, nestedKey, nestedValue, nestedPath);
+        nestedBody.appendChild(h("div", { class: "plenti-field" }, [
+          nestedType === "object" || nestedType === "group" || nestedType === "nested" ? null : h("label", {}, [fieldLabel(schema, nestedKey, nestedPath)]),
+          fieldInput(nestedKey, nestedType, nestedValue, function (nested) {
+            value[nestedKey] = nested;
+            onChange(value);
+          }, schema, nestedPath)
+        ]));
+      });
+      return h("div", { class: "plenti-field-nested" }, [
+        h("label", {}, [fieldLabel(schema, key, path)]),
+        nestedBody
+      ]);
+    }
     if (type === "object" || type === "group") {
       var fieldset = h("fieldset", { class: "plenti-fieldset" }, []);
       Object.keys(value || {}).forEach(function (nestedKey) {
         var nestedValue = value[nestedKey];
-        var nestedPath = path + "." + nestedKey;
+        var nestedPath = path ? path + "." + nestedKey : nestedKey;
+        var nestedType = schemaType(schema, nestedKey, nestedValue, nestedPath);
         fieldset.appendChild(h("div", { class: "plenti-field" }, [
-          schemaType(schema, nestedKey, nestedValue, nestedPath) === "group" ? null : h("label", {}, [fieldLabel(schema, nestedKey, nestedPath)]),
-          fieldInput(nestedKey, schemaType(schema, nestedKey, nestedValue, nestedPath), nestedValue, function (nested) {
+          nestedType === "object" || nestedType === "group" || nestedType === "nested" ? null : h("label", {}, [fieldLabel(schema, nestedKey, nestedPath)]),
+          fieldInput(nestedKey, nestedType, nestedValue, function (nested) {
             value[nestedKey] = nested;
             onChange(value);
           }, schema, nestedPath)
@@ -1284,29 +1308,31 @@
     return !!state.trayItemOpen[path];
   }
 
-  // Renders one value inside an array item. Objects render as a labeled group
-  // with an indented body; arrays of objects recurse as collapsible groups.
-  function renderArrayItemField(tray, statusEl, path, item, key, commit, schema, onEdit) {
+  // Renders one value inside an array item. Objects use collapsible groups by
+  // default; the explicit nested type retains the simple indented fieldset.
+  function renderArrayItemField(tray, statusEl, path, item, key, commit, schema, onEdit, schemaPath) {
     var v = item[key];
+    var fieldPath = path + "." + key;
+    var relativePath = schemaPath === "" && key === "fields" ? "" : (schemaPath ? schemaPath + "." + key : key);
+    var type = schemaType(schema, key, v, relativePath);
     if (isStructuredArray(v)) {
-      return renderArrayField(tray, statusEl, path + "." + key, key, v, commit, schema);
+      return renderArrayField(tray, statusEl, fieldPath, key, v, commit, schema);
     }
-    if (isPlainObject(v)) {
+    if (type === "nested" && isPlainObject(v)) {
       var body = h("div", { class: "plenti-nested-body" }, []);
       Object.keys(v).forEach(function (nk) {
-        body.appendChild(renderArrayItemField(tray, statusEl, path + "." + key, v, nk, commit, schema, onEdit));
+        body.appendChild(renderArrayItemField(tray, statusEl, fieldPath, v, nk, commit, schema, onEdit, relativePath));
       });
       return h("div", { class: "plenti-field plenti-field-nested" }, [
-        h("label", {}, [fieldLabel(schema, key, path + "." + key)]),
+        h("label", {}, [fieldLabel(schema, key, relativePath)]),
         body
       ]);
     }
-    var type = schemaType(schema, key, v);
     return h("div", { class: "plenti-field" }, [
-      type === "object" || type === "group" ? null : h("label", {}, [fieldLabel(schema, key)]),
+      type === "object" || type === "group" || type === "nested" ? null : h("label", {}, [fieldLabel(schema, key, relativePath)]),
       fieldInput(key, type, v, function (val) {
         item[key] = val; commit(); onEdit();
-      }, schema)
+      }, schema, relativePath)
     ]);
   }
 
@@ -1430,7 +1456,7 @@
             ? state.data.componentSchemas[item.name]
             : schema;
           Object.keys(item).forEach(function (key) {
-            fieldsEl.appendChild(renderArrayItemField(tray, statusEl, itemPath, item, key, commit, itemSchema, onEdit));
+            fieldsEl.appendChild(renderArrayItemField(tray, statusEl, itemPath, item, key, commit, itemSchema, onEdit, item.name ? "" : undefined));
           });
         }
         // Toggle in place (no re-render) so the fields slide open/closed.
@@ -1721,7 +1747,7 @@
         }
         var type = schemaType(schema, key, state.trayFields[key]);
         tray.appendChild(h("div", { class: "plenti-field" }, [
-          type === "object" || type === "group" ? null : h("label", {}, [fieldLabel(schema, key)]),
+          type === "object" || type === "group" || type === "nested" ? null : h("label", {}, [fieldLabel(schema, key)]),
           fieldInput(key, type, state.trayFields[key], function (v) { liveUpdate(key, v); }, schema)
         ]));
       });
