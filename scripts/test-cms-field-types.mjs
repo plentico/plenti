@@ -5,7 +5,7 @@ import vm from 'node:vm';
 
 let source = await readFile(new URL('../defaults/core/cms/cms.js', import.meta.url), 'utf8');
 source = source.replace(/\}\)\(\);\s*$/, '  window.fieldTypes = { schemaType, isMediaPath, isStructuredArray, fieldOptions, fieldChoices, fieldInput, referenceValue, referenceItems, applyFieldDefaults, fieldLabel, arrayGroupOpen, formatMediaValue, mediaPreviewPath, mediaRelativePath, mediaPath, richTextLinkDialog, formatRichHeading, clearRichFormatting, setData: data => { state.data = data; } };\n})();');
-const window = {};
+const window = { innerWidth: 1024 };
 const execCommands = [];
 const documentBody = { children: [], appendChild(child) { child.parentElement = this; this.children.push(child); } };
 vm.runInNewContext(source, {
@@ -13,32 +13,56 @@ vm.runInNewContext(source, {
     document: {
         readyState: 'loading',
         body: documentBody,
+        documentElement: { clientWidth: 1024 },
         addEventListener() {},
         removeEventListener() {},
         execCommand(command, showUI, value) { execCommands.push([command, value]); },
         createElement(tag) {
-            return {
+            const element = {
                 nodeType: 1,
                 tag,
                 children: [],
                 attributes: {},
                 listeners: {},
                 style: {},
+                set innerHTML(value) { if (value === '') this.children = []; },
+                classList: {
+                    add(name) { this.owner.className = `${this.owner.className || ''} ${name}`.trim(); },
+                    remove(name) { this.owner.className = (this.owner.className || '').split(/\s+/).filter(part => part !== name).join(' '); },
+                },
                 offsetWidth: 300,
                 setAttribute(name, value) { this.attributes[name] = String(value); },
                 getAttribute(name) { return this.attributes[name]; },
                 addEventListener(name, handler) { this.listeners[name] = handler; },
-                focus() {},
+                getBoundingClientRect() {
+                    const top = this.parentElement ? this.parentElement.children.indexOf(this) * 30 : 0;
+                    return { top, bottom: top + 30, left: 0, width: 300, height: 30 };
+                },
+                animate(frames, options) { this.animation = { frames, options }; },
+                focus() { this.focused = true; },
                 select() {},
                 click() { if (this.listeners.click) this.listeners.click({ preventDefault() {}, target: this, currentTarget: this }); },
+                get nextSibling() {
+                    if (!this.parentElement) return null;
+                    return this.parentElement.children[this.parentElement.children.indexOf(this) + 1] || null;
+                },
                 appendChild(child) {
                     assert.equal(child?.nodeType !== undefined, true, 'appendChild only accepts DOM nodes');
                     child.parentElement = this;
                     this.children.push(child);
                     return child;
                 },
+                insertBefore(child, sibling) {
+                    if (child.parentElement) child.parentElement.children = child.parentElement.children.filter(item => item !== child);
+                    const index = sibling ? this.children.indexOf(sibling) : this.children.length;
+                    this.children.splice(index, 0, child);
+                    child.parentElement = this;
+                    return child;
+                },
                 remove() { if (this.parentElement) this.parentElement.children = this.parentElement.children.filter(child => child !== this); },
             };
+            element.classList.owner = element;
+            return element;
         },
         createTextNode(text) { return { nodeType: 3, textContent: text }; },
     },
@@ -125,6 +149,40 @@ assert.equal(levelSelect.children[0].children[0].textContent, '1');
 const enabledSelect = fieldInput('enabled', 'select', true, () => {}, primitiveChoices);
 assert.equal(enabledSelect.children[1].children[0].textContent, 'false');
 console.log('PASS primitive select choices render as text nodes');
+let textListValue;
+const textList = fieldInput('tags', 'list_text', ['first', 'second'], value => { textListValue = value; }, {});
+const textListRows = textList.children[0];
+assert.equal(textListRows.children.length, 2);
+assert.deepEqual(textListRows.children.map(row => row.children[1].value), ['first', 'second']);
+textListRows.children[0].children[1].listeners.input({ target: { value: 'edited' } });
+assert.deepEqual(Array.from(textListValue), ['edited', 'second'], 'editing saves a string array');
+textListRows.children[0].children[3].click();
+assert.deepEqual(Array.from(textListValue), ['second', 'edited'], 'move down reorders the array');
+assert.deepEqual(textListRows.children.map(row => row.children[1].value), ['second', 'edited']);
+assert.equal(textListRows.children[1].animation.frames[0].transform, 'translateY(-30px)', 'arrow reorder animates from the old row position');
+textListRows.children[0].children[4].click();
+assert.deepEqual(Array.from(textListValue), ['edited'], 'remove updates the array');
+textList.children[1].click();
+assert.deepEqual(Array.from(textListValue), ['edited', ''], 'add appends an editable string');
+assert.equal(textListRows.children.length, 2);
+assert.equal(textListRows.children[1].children[1].focused, true, 'adding focuses the new input');
+let draggedValue;
+const draggedList = fieldInput('tags', 'list_text', ['first', 'second', 'third'], value => { draggedValue = value; }, {});
+const draggedRows = draggedList.children[0].children;
+assert.equal(draggedRows[0].children[0].getAttribute('draggable'), 'true');
+let dragImage;
+const dataTransfer = { setData() {}, setDragImage(element, x, y) { dragImage = { element, x, y }; } };
+draggedRows[0].children[0].listeners.dragstart({ dataTransfer });
+assert.equal(dragImage.element, draggedRows[0], 'the cursor drag image contains the complete row');
+assert.match(draggedRows[0].className, /plenti-dragging/, 'the original row is translucent while dragging');
+draggedRows[2].listeners.dragover({ dataTransfer, clientY: 80, preventDefault() {} });
+assert.deepEqual(Array.from(draggedValue), ['second', 'third', 'first'], 'dragover reorders before dropping');
+assert.deepEqual(draggedList.children[0].children.map(row => row.children[1].value), ['second', 'third', 'first'], 'the dragged DOM row moves live');
+assert.equal(draggedRows[2].animation.frames[0].transform, 'translateY(30px)', 'the displaced row animates during dragover');
+draggedRows[2].listeners.drop({ dataTransfer, preventDefault() {} });
+draggedRows[0].children[0].listeners.dragend();
+assert.doesNotMatch(draggedList.children[0].children[2].className, /plenti-dragging/, 'drag end clears the ghost state');
+console.log('PASS list_text edits, animates arrow moves, drag-reorders, adds, and removes string-array items');
 const richTextWithoutToolbar = fieldInput('body', 'rich_text', '', () => {}, { body: { options: { toolbar: [] } } });
 assert.equal(richTextWithoutToolbar.children.length, 1);
 assert.equal(richTextWithoutToolbar.children[0].className, 'plenti-rich-editor');

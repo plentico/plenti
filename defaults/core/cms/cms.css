@@ -145,6 +145,15 @@
 .plenti-component-empty { grid-column: 1 / -1; padding: 24px; color: #64748b; text-align: center; }
 .plenti-array-add { display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; margin: 8px 0; padding: 5px; border: 1px solid var(--plenti-border); border-radius: var(--plenti-radius); background: #fff; color: var(--plenti-text); cursor: pointer; }
 .plenti-array-add svg { width: 16px; height: 16px; }
+.plenti-text-list-items { display: flex; flex-direction: column; gap: 6px; }
+.plenti-text-list-item { display: flex; align-items: center; gap: 4px; }
+.plenti-text-list-item { transition: transform .18s ease; }
+.plenti-text-list-item.plenti-dragging { opacity: .4; }
+.plenti-text-list-item input { min-width: 0; }
+.plenti-text-list-grip { flex: 0 0 14px; width: 14px; height: 14px; cursor: grab; }
+.plenti-text-list-grip:active { cursor: grabbing; }
+.plenti-text-list-item .plenti-array-move { flex-basis: 18px; width: 18px; height: 18px; padding: 2px; border-radius: 4px; }
+.plenti-text-list > .plenti-array-add { width: 24px; height: 24px; margin-bottom: 0; padding: 4px; }
 .plenti-group-count { margin-left: auto; font-size: 12px; color: rgb(100, 116, 139); }
 .plenti-group > .plenti-fieldset { border: 0; border-top: 1px solid var(--plenti-border); border-radius: 0; overflow: hidden; }
 .plenti-media-field {

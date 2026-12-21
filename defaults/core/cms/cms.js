@@ -689,6 +689,120 @@
     });
   }
 
+  function textListInput(value, onChange, common) {
+    // Keep row identities separate from their strings so duplicate values still
+    // animate from the correct old position after a reorder.
+    var rows = Array.isArray(value) ? value.map(function (item) { return { value: String(item), el: null }; }) : [];
+    var items = h("div", { class: "plenti-text-list-items" }, []);
+    var dragFrom = -1;
+    function update() { onChange(rows.map(function (row) { return row.value; })); }
+    function slideIn(el, delta) {
+      if (!delta || typeof el.animate !== "function") return;
+      el.animate([
+        { transform: "translateY(" + delta + "px)" },
+        { transform: "translateY(0)" }
+      ], { duration: 180, easing: "ease" });
+    }
+    function move(index, destination) {
+      if (destination < 0 || destination >= rows.length || index === destination) return;
+      rows.forEach(function (row) { row.oldTop = row.el.getBoundingClientRect().top; });
+      var row = rows.splice(index, 1)[0];
+      rows.splice(destination, 0, row);
+      update();
+      render();
+      rows.forEach(function (row) { slideIn(row.el, row.oldTop - row.el.getBoundingClientRect().top); });
+    }
+    function render(focusIndex) {
+      items.innerHTML = "";
+      rows.forEach(function (row, index) {
+        var grip = h("span", {
+          class: "plenti-array-grip plenti-text-list-grip", title: "Drag to reorder",
+          draggable: common.disabled ? "false" : "true"
+        }, [icon("grip")]);
+        row.el = h("div", { class: "plenti-text-list-item" }, [
+          grip,
+          h("input", {
+            type: "text", value: row.value, disabled: common.disabled,
+            required: index === 0 ? common.required : null,
+            oninput: function (e) { row.value = e.target.value; update(); }
+          }),
+          h("button", {
+            type: "button", class: "plenti-array-move", title: "Move up",
+            "aria-label": "Move item up", disabled: common.disabled || index === 0 ? "disabled" : null,
+            onclick: function () { move(index, index - 1); }
+          }, [icon("up")]),
+          h("button", {
+            type: "button", class: "plenti-array-move", title: "Move down",
+            "aria-label": "Move item down", disabled: common.disabled || index === rows.length - 1 ? "disabled" : null,
+            onclick: function () { move(index, index + 1); }
+          }, [icon("down")]),
+          h("button", {
+            type: "button", class: "plenti-array-move plenti-array-remove", title: "Remove",
+            "aria-label": "Remove item", disabled: common.disabled,
+            onclick: function () { rows.splice(index, 1); update(); render(); }
+          }, [icon("trash")])
+        ]);
+        grip.addEventListener("dragstart", function (e) {
+          dragFrom = index;
+          e.dataTransfer.effectAllowed = "move";
+          e.dataTransfer.setData("text/plain", String(index));
+          // The grip initiates dragging, but the cursor preview should show the
+          // complete row rather than just the grip's native drag image.
+          if (typeof e.dataTransfer.setDragImage === "function") {
+            e.dataTransfer.setDragImage(row.el, 20, 12);
+          }
+          row.el.classList.add("plenti-dragging");
+        });
+        grip.addEventListener("dragend", function () {
+          dragFrom = -1;
+          row.el.classList.remove("plenti-dragging");
+          // Live dragging reuses the original nodes. Refresh their closures and
+          // arrow disabled states only after the drag session has finished.
+          render();
+        });
+        row.el.addEventListener("dragover", function (e) {
+          if (dragFrom < 0) return;
+          e.preventDefault();
+          e.dataTransfer.dropEffect = "move";
+          var dragged = rows[dragFrom];
+          var to = rows.indexOf(row);
+          if (!dragged || dragged === row || to < 0) return;
+          // Wait for the pointer to cross the target midpoint so the displaced
+          // row cannot slide back under the pointer and immediately swap again.
+          var rect = row.el.getBoundingClientRect();
+          var mid = rect.top + rect.height / 2;
+          if (to > dragFrom && e.clientY < mid) return;
+          if (to < dragFrom && e.clientY > mid) return;
+          // Keep the dragged node in the DOM throughout the native drag session.
+          // Its translucent original moves live while the other row animates
+          // into the vacated position, matching structured component arrays.
+          var top = rect.top;
+          if (to > dragFrom) items.insertBefore(dragged.el, row.el.nextSibling);
+          else items.insertBefore(dragged.el, row.el);
+          slideIn(row.el, top - row.el.getBoundingClientRect().top);
+          rows.splice(dragFrom, 1);
+          rows.splice(to, 0, dragged);
+          dragFrom = to;
+          update();
+        });
+        row.el.addEventListener("drop", function (e) {
+          if (dragFrom < 0) return;
+          // Reordering and committing already happened live during dragover.
+          e.preventDefault();
+          e.dataTransfer.dropEffect = "move";
+        });
+        items.appendChild(row.el);
+        if (focusIndex === index) row.el.children[1].focus();
+      });
+    }
+    render();
+    return h("div", { class: "plenti-text-list" }, [items, h("button", {
+      type: "button", class: "plenti-array-add", title: "Add item",
+      "aria-label": "Add item", disabled: common.disabled,
+      onclick: function () { rows.push({ value: "", el: null }); update(); render(rows.length - 1); }
+    }, [icon("plus")])]);
+  }
+
   function fieldInput(key, type, value, onChange, schema, path) {
     schema = schema || {};
     path = path || key;
@@ -700,7 +814,7 @@
     if (type === "rich_text") return richTextInput(value, onChange, options);
     if (type === "reference" || type === "references") return referenceInput(key, value, onChange, schema, path, type === "references");
     if (type === "component") return componentInput(value, onChange, schema, path);
-    if (type === "list_text") type = "list";
+    if (type === "list_text") return textListInput(value, onChange, common);
 
     if (type === "boolean") {
       return h("input", { type: "checkbox", checked: !!value, disabled: common.disabled, required: common.required, onchange: function (e) { onChange(e.target.checked); } });

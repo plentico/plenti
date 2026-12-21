@@ -166,7 +166,7 @@ Its content can use the wrapped component structure:
 
 For a single component, use a singular field name such as `"component"` with the same `type` and `allowed` options.
 
-**Other types:** `id` is read-only and generated automatically for new drafts when no default is supplied. `list_text` is a comma-separated input that stores an array of strings. `number` stores a number (or `null` when cleared), and `boolean` stores `true` or `false`. Nested object field types can be declared with dot-separated keys such as `"seo.title"`.
+**Other types:** `id` is read-only and generated automatically for new drafts when no default is supplied. `list_text` provides reorderable text inputs with add/remove controls and stores an array of strings. `number` stores a number (or `null` when cleared), and `boolean` stores `true` or `false`. Nested object field types can be declared with dot-separated keys such as `"seo.title"`.
 
 #### Templates
 
