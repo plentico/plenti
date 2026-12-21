@@ -57,14 +57,15 @@ const byClass = (node, name) => descendants(node, child => child.className?.spli
 const document = {
     readyState: 'loading',
     body: new Element('body'),
+    documentElement: new Element('html'),
     addEventListener() {},
     createElement: tag => new Element(tag),
     createTextNode: value => ({ text: value }),
 };
-const window = {};
+const window = { pageYOffset: 0, scrollTo() {} };
 let source = await readFile(new URL('../defaults/core/cms/cms.js', import.meta.url), 'utf8');
 source = source.replace(/\}\)\(\);\s*$/, '  window.arrayTest = { renderArrayField, componentInput, remapArrayOpenState, state };\n})();');
-vm.runInNewContext(source, { window, document });
+vm.runInNewContext(source, { window, document, setTimeout });
 
 const rows = [[
     { image: { alt: '', height: '768', url: '/image.jpg', width: '1024' }, title: 'Brain & Body', url: '/brain-body' },
@@ -122,6 +123,25 @@ byClass(currentCards[2], 'plenti-array-move').find(button => button.attributes.t
 assert.deepEqual(Array.from(rows[0], item => item.title), ['Public Health', 'Brain & Body', 'Notes'], 'repeated moves use each card’s current index, not its original index');
 assert.equal(byClass(root, 'plenti-array-items')[0].children.at(-1).className, 'plenti-array-add', 'repeated reordering always leaves the add button last');
 console.log('PASS repeated recursive reorders use live indexes and preserve add-row position');
+
+const liveEditRows = [{ title: 'First' }, { title: 'Second' }];
+const liveEditCommits = [];
+const liveEditRoot = window.arrayTest.renderArrayField(tray, null, 'live_rows', 'live_rows', liveEditRows, path => liveEditCommits.push(path), {});
+byClass(byClass(liveEditRoot, 'plenti-array-item')[0], 'plenti-array-move').find(button => button.attributes.title === 'Move down').listeners.click();
+assert.deepEqual(liveEditRows.map(item => item.title), ['Second', 'First'], 'the edited item moves to its new array index');
+assert.equal(liveEditCommits.at(-1), 'live_rows.1', 'reorder commit focuses the item destination after the live render');
+const movedTitle = descendants(byClass(liveEditRoot, 'plenti-array-item')[1], node => node.tag === 'input' && node.value === 'First')[0];
+movedTitle.value = 'First edited';
+movedTitle.listeners.input({ target: movedTitle });
+assert.equal(liveEditCommits.at(-1), 'live_rows.1.title', 'editing after reorder commits and focuses the live item path');
+assert.equal(liveEditRows[1].title, 'First edited', 'the existing input updates the moved item');
+const dragCards = byClass(liveEditRoot, 'plenti-array-item');
+const dragHeader = byClass(dragCards[1], 'plenti-array-item-header')[0];
+dragCards[1].classList = { add() {}, remove() {} };
+dragHeader.listeners.dragstart({ dataTransfer: { setData() {} } });
+dragCards[0].listeners.dragover({ dataTransfer: {}, clientY: 0, preventDefault() {} });
+assert.equal(liveEditCommits.at(-1), false, 'dragover updates the preview without triggering intermediate focus');
+console.log('PASS preview focus and subsequent edits follow reordered array items');
 
 const nestedRoot = window.arrayTest.renderArrayField(tray, null, 'nested_rows', 'nested_rows', [[rows[0][0]]], () => {}, {
     image: { type: 'nested' },

@@ -1302,7 +1302,10 @@
       // Reactive body p-class bindings may replace CMS-managed classes while
       // applying this content update. Restore them after Pattr's deferred DOM
       // walk, including the admin bar's conditional mount when needed.
-      setTimeout(function () { syncAdminBar(); focusPreview(path || key); }, 0);
+      setTimeout(function () {
+        syncAdminBar();
+        if (path !== false) focusPreview(path || key);
+      }, 0);
     }
   }
 
@@ -1452,11 +1455,15 @@
   // default; the explicit nested type retains the simple indented fieldset.
   function renderArrayItemField(tray, statusEl, path, item, key, commit, schema, onEdit, schemaPath) {
     var v = item[key];
-    var fieldPath = path + "." + key;
+    // Reordering reuses the mounted item cards and their inputs. Resolve the
+    // item path at commit time so edits follow the card to its new index.
+    function fieldPath() {
+      return (typeof path === "function" ? path() : path) + "." + key;
+    }
     var relativePath = schemaPath === "" && key === "fields" ? "" : (schemaPath ? schemaPath + "." + key : key);
     var type = schemaType(schema, key, v, relativePath);
     if (isStructuredArray(v)) {
-      return renderArrayField(tray, statusEl, fieldPath, key, v, commit, schema);
+      return renderArrayField(tray, statusEl, fieldPath(), key, v, commit, schema);
     }
     if (type === "nested" && isPlainObject(v)) {
       var body = h("div", { class: "plenti-nested-body" }, []);
@@ -1471,7 +1478,7 @@
     return h("div", { class: "plenti-field" }, [
       type === "object" || type === "group" || type === "nested" ? null : h("label", {}, [fieldLabel(schema, key, relativePath)]),
       fieldInput(key, type, v, function (val) {
-        item[key] = val; commit(fieldPath); onEdit();
+        item[key] = val; commit(fieldPath()); onEdit();
       }, schema, relativePath, tray, statusEl)
     ]);
   }
@@ -1557,6 +1564,8 @@
     // kept in sync and committed on each move. dragend just cleans up.
     var dragFrom = -1;
     var dragCard = null;
+    var dragOverflowAnchor = null;
+    var dragScrollTop = 0;
     var justDragged = false;
     function itemCards() {
       return Array.prototype.slice.call(body.querySelectorAll(":scope > .plenti-array-item"));
@@ -1574,7 +1583,7 @@
     }
     // Reorder in place instead of rebuilding the tray. This preserves the
     // expanded state, animations, and focus of every parent component/group.
-    function reorder(from, to) {
+    function reorder(from, to, deferFocus) {
       if (from < 0 || to < 0 || from >= arr.length || to >= arr.length || from === to) return;
       var cards = itemCards();
       if (cards.length !== arr.length) return;
@@ -1588,7 +1597,12 @@
       if (to > from) body.insertBefore(card, target.nextSibling);
       else body.insertBefore(card, target);
       remapArrayOpenState(path, before, arr);
-      commit();
+      commit(deferFocus ? false : path + "." + to);
+      if (deferFocus) {
+        setTimeout(function () {
+          if (dragCard) window.scrollTo(0, dragScrollTop);
+        }, 0);
+      }
       syncItemCards();
       itemCards().forEach(function (moved, i) {
         var oldTop = null;
@@ -1633,7 +1647,7 @@
             ? state.data.componentSchemas[item.name]
             : schema;
           Object.keys(item).forEach(function (key) {
-            fieldsEl.appendChild(renderArrayItemField(tray, statusEl, itemPath, item, key, commit, itemSchema, onEdit, item.name ? "" : undefined));
+            fieldsEl.appendChild(renderArrayItemField(tray, statusEl, currentPath, item, key, commit, itemSchema, onEdit, item.name ? "" : undefined));
           });
         }
         // Toggle in place (no re-render) so the fields slide open/closed.
@@ -1683,14 +1697,24 @@
           e.dataTransfer.effectAllowed = "move";
           e.dataTransfer.setData("text/plain", String(dragFrom));
           dragCard = card;
+          // Reordering the preview can otherwise trigger native scroll
+          // anchoring before drop, even though intermediate focus is disabled.
+          dragOverflowAnchor = document.documentElement.style.overflowAnchor;
+          document.documentElement.style.overflowAnchor = "none";
+          dragScrollTop = window.pageYOffset;
           card.classList.add("plenti-dragging");
         });
         header.addEventListener("dragend", function () {
           card.classList.remove("plenti-dragging");
           dragFrom = -1;
           dragCard = null;
+          document.documentElement.style.overflowAnchor = dragOverflowAnchor || "";
+          dragOverflowAnchor = null;
           justDragged = true;
           setTimeout(function () { justDragged = false; }, 100);
+          // The final dragover commit has already updated Pattr. Focus on the
+          // next task, after its deferred DOM walk, only now that drag ended.
+          setTimeout(function () { focusPreview(currentPath()); }, 0);
           // reorder() has already synchronized labels and arrow states. Do
           // not rerender the tray and collapse the item's parent component.
         });
@@ -1711,7 +1735,7 @@
           var mid = rect.top + rect.height / 2;
           if (to > dragFrom && e.clientY < mid) return;
           if (to < dragFrom && e.clientY > mid) return;
-          reorder(dragFrom, to);
+          reorder(dragFrom, to, true);
           dragFrom = to;
         });
         card.appendChild(header);
