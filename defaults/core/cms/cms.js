@@ -609,26 +609,26 @@
     return renderTray(document.querySelector(".plenti-admin-tray"), document.querySelector(".plenti-admin-status"));
   }
 
-  function componentArrayInput(values, onChange, schema, path) {
+  function componentArrayInput(values, onChange, schema, path, tray, statusEl) {
     var options = fieldOptions(schema, path, path);
     var allowed = options.allowed || [];
     var list = h("div", { class: "plenti-array-items" });
     values.forEach(function (value, index) {
       var controls = h("div", { class: "plenti-array-controls" }, [
-        h("button", { type: "button", class: "plenti-array-move", title: "Move up", disabled: index === 0, onclick: function () { var next = values.slice(); next.splice(index - 1, 0, next.splice(index, 1)[0]); onChange(next); rerenderComponentTray(); } }, ["↑"]),
-        h("button", { type: "button", class: "plenti-array-move", title: "Move down", disabled: index === values.length - 1, onclick: function () { var next = values.slice(); next.splice(index + 1, 0, next.splice(index, 1)[0]); onChange(next); rerenderComponentTray(); } }, ["↓"]),
-        h("button", { type: "button", class: "plenti-array-delete", title: "Delete component", onclick: function () { var next = values.slice(); next.splice(index, 1); onChange(next); rerenderComponentTray(); } }, [icon("delete")])
+        h("button", { type: "button", class: "plenti-array-move", title: "Move up", "aria-label": "Move up", disabled: index === 0, onclick: function () { var next = values.slice(); next.splice(index - 1, 0, next.splice(index, 1)[0]); onChange(next); rerenderComponentTray(); } }, [icon("up")]),
+        h("button", { type: "button", class: "plenti-array-move", title: "Move down", "aria-label": "Move down", disabled: index === values.length - 1, onclick: function () { var next = values.slice(); next.splice(index + 1, 0, next.splice(index, 1)[0]); onChange(next); rerenderComponentTray(); } }, [icon("down")]),
+        h("button", { type: "button", class: "plenti-array-move plenti-array-remove", title: "Delete component", "aria-label": "Delete component", onclick: function () { var next = values.slice(); next.splice(index, 1); onChange(next); rerenderComponentTray(); } }, [icon("trash")])
       ]);
       list.appendChild(h("div", { class: "plenti-array-item plenti-array-object" }, [
-        h("div", { class: "plenti-array-item-header" }, [h("span", { class: "plenti-array-item-title" }, [value && (value.name || value._component) || "Component"]), controls]),
-        componentInput(value, function (next) { values[index] = next; onChange(values); }, schema, path)
+        h("div", { class: "plenti-array-item-header" }, [h("span", { class: "plenti-array-item-label" }, [value && (value.name || value._component) || "Component"]), h("span", { class: "plenti-spacer" }, []), controls]),
+        componentInput(value, function (next) { values[index] = next; onChange(values); }, schema, path, tray, statusEl)
       ]));
     });
     var selected = allowed[0] || "";
-    var select = h("select", { class: "plenti-array-add-select", disabled: options.disabled, onchange: function (e) { selected = e.target.value; } },
+    var select = h("select", { class: "plenti-component-array-select", disabled: options.disabled, onchange: function (e) { selected = e.target.value; } },
       allowed.map(function (name) { return h("option", { value: name }, [name]); }));
-    return h("div", { class: "plenti-component-array" }, [list, h("div", { class: "plenti-array-add" }, [select,
-      h("button", { type: "button", class: "plenti-array-add-button", disabled: options.disabled || !allowed.length, onclick: function () {
+    return h("div", { class: "plenti-component-array" }, [list, h("div", { class: "plenti-component-array-add" }, [select,
+      h("button", { type: "button", class: "plenti-component-array-add-button", disabled: options.disabled || !allowed.length, onclick: function () {
         if (!selected) return;
         var defaults = (state.data.components || {})[selected];
         values.push(componentDefaults(selected, isPlainObject(defaults) && isPlainObject(defaults.fields)));
@@ -637,8 +637,8 @@
     ])]);
   }
 
-  function componentInput(value, onChange, schema, path) {
-    if (Array.isArray(value)) return componentArrayInput(value, onChange, schema, path);
+  function componentInput(value, onChange, schema, path, tray, statusEl) {
+    if (Array.isArray(value)) return componentArrayInput(value, onChange, schema, path, tray, statusEl);
     var options = fieldOptions(schema, path, path);
     var allowed = options.allowed || [];
     var componentSchemas = state.data.componentSchemas || {};
@@ -655,7 +655,7 @@
       var type = schemaType(componentSchema, key, values[key], key);
       body.appendChild(h("div", { class: "plenti-field" }, [
         type === "object" || type === "group" || type === "nested" ? null : h("label", {}, [fieldLabel(componentSchema, key)]),
-        fieldInput(key, type, values[key], function (next) { values[key] = next; onChange(value); }, componentSchema, key)
+        fieldInput(key, type, values[key], function (next) { values[key] = next; onChange(value); }, componentSchema, key, tray, statusEl)
       ]));
     });
     return h("div", { class: "plenti-component" }, [select, body]);
@@ -807,7 +807,7 @@
     }, [icon("plus")])]);
   }
 
-  function fieldInput(key, type, value, onChange, schema, path) {
+  function fieldInput(key, type, value, onChange, schema, path, tray, statusEl) {
     schema = schema || {};
     path = path === undefined ? key : path;
     var options = fieldOptions(schema, key, path);
@@ -817,7 +817,7 @@
     };
     if (type === "rich_text") return richTextInput(value, onChange, options);
     if (type === "reference" || type === "references") return referenceInput(key, value, onChange, schema, path, type === "references");
-    if (type === "component") return componentInput(value, onChange, schema, path);
+    if (type === "component") return componentInput(value, onChange, schema, path, tray, statusEl);
     if (type === "list_text") return textListInput(value, onChange, common);
 
     if (type === "boolean") {
@@ -908,12 +908,16 @@
         var nestedValue = value[nestedKey];
         var nestedPath = path ? path + "." + nestedKey : nestedKey;
         var nestedType = schemaType(schema, nestedKey, nestedValue, nestedPath);
+        if (isStructuredArray(nestedValue) && tray) {
+          fieldset.appendChild(renderArrayField(tray, statusEl, nestedPath, nestedKey, nestedValue, function () { onChange(value); }, schema));
+          return;
+        }
         fieldset.appendChild(h("div", { class: "plenti-field" }, [
           nestedType === "object" || nestedType === "group" || nestedType === "nested" ? null : h("label", {}, [fieldLabel(schema, nestedKey, nestedPath)]),
           fieldInput(nestedKey, nestedType, nestedValue, function (nested) {
             value[nestedKey] = nested;
             onChange(value);
-          }, schema, nestedPath)
+          }, schema, nestedPath, tray, statusEl)
         ]));
       });
       var groupOpen = options.expand === true;
@@ -1332,7 +1336,7 @@
       type === "object" || type === "group" || type === "nested" ? null : h("label", {}, [fieldLabel(schema, key, relativePath)]),
       fieldInput(key, type, v, function (val) {
         item[key] = val; commit(); onEdit();
-      }, schema, relativePath)
+      }, schema, relativePath, tray, statusEl)
     ]);
   }
 
@@ -1748,7 +1752,7 @@
         var type = schemaType(schema, key, state.trayFields[key]);
         tray.appendChild(h("div", { class: "plenti-field" }, [
           type === "object" || type === "group" || type === "nested" ? null : h("label", {}, [fieldLabel(schema, key)]),
-          fieldInput(key, type, state.trayFields[key], function (v) { liveUpdate(key, v); }, schema)
+          fieldInput(key, type, state.trayFields[key], function (v) { liveUpdate(key, v); }, schema, key, tray, statusEl)
         ]));
       });
     }

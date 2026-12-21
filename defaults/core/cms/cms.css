@@ -145,6 +145,12 @@
 .plenti-component-empty { grid-column: 1 / -1; padding: 24px; color: #64748b; text-align: center; }
 .plenti-array-add { display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; margin: 8px 0; padding: 5px; border: 1px solid var(--plenti-border); border-radius: var(--plenti-radius); background: #fff; color: var(--plenti-text); cursor: pointer; }
 .plenti-array-add svg { width: 16px; height: 16px; }
+.plenti-component-array-add { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.plenti-component-array-select { flex: 1; min-width: 0; padding: 7px 28px 7px 8px; border: 1px solid var(--plenti-border); border-radius: var(--plenti-radius); background: var(--plenti-panel-bg); color: var(--plenti-text); font: inherit; font-size: 12px; }
+.plenti-component-array-add-button { flex: 0 0 auto; padding: 7px 10px; border: 1px solid var(--plenti-border); border-radius: var(--plenti-radius); background: var(--plenti-panel-bg); color: var(--plenti-text); font: inherit; font-size: 12px; cursor: pointer; }
+.plenti-component-array-add-button:hover:not(:disabled) { border-color: #94a3b8; }
+.plenti-component-array-add-button:disabled { opacity: .5; cursor: not-allowed; }
+.plenti-component-array > .plenti-array-items { padding: 0; }
 .plenti-text-list-items { display: flex; flex-direction: column; gap: 6px; }
 .plenti-text-list-item { display: flex; align-items: center; gap: 4px; }
 .plenti-text-list-item { transition: transform .18s ease; }
@@ -1334,6 +1340,8 @@ body.plenti-tray-dark .plenti-admin-tray .plenti-array-chevron:hover,
 body.plenti-tray-dark .plenti-admin-tray .plenti-array-move:hover:not(:disabled) { background: #374151; color: #f3f4f6; }
 body.plenti-tray-dark .plenti-admin-tray .plenti-array-move.plenti-array-remove:hover:not(:disabled) { background: #7f1d1d; color: #fecaca; }
 body.plenti-tray-dark .plenti-admin-tray .plenti-array-add,
+body.plenti-tray-dark .plenti-admin-tray .plenti-component-array-select,
+body.plenti-tray-dark .plenti-admin-tray .plenti-component-array-add-button,
 body.plenti-tray-dark .plenti-admin-tray .plenti-rich-command,
 body.plenti-tray-dark .plenti-admin-tray .plenti-component > select { background: #1f2937; color: #e5e7eb; }
 body.plenti-tray-dark .plenti-admin-tray .plenti-info-row,

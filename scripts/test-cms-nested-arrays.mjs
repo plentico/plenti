@@ -39,7 +39,7 @@ const document = {
 };
 const window = {};
 let source = await readFile(new URL('../defaults/core/cms/cms.js', import.meta.url), 'utf8');
-source = source.replace(/\}\)\(\);\s*$/, '  window.arrayTest = { renderArrayField, state };\n})();');
+source = source.replace(/\}\)\(\);\s*$/, '  window.arrayTest = { renderArrayField, componentInput, state };\n})();');
 vm.runInNewContext(source, { window, document });
 
 const rows = [[
@@ -77,7 +77,7 @@ console.log('PASS nested field type preserves the non-collapsible object present
 window.arrayTest.state.data = {
     env: { media: 'media' },
     components: {
-        hero: { name: 'hero', fields: { headline: 'Default heading' } },
+        hero: { name: 'hero', fields: { headline: 'Default heading', cards: [{ title: 'Default card', text: 'Default text' }] } },
         cta: { name: 'cta', fields: { label: 'Learn more' } },
     },
     componentSchemas: {
@@ -90,12 +90,15 @@ window.arrayTest.state.data = {
     },
     componentPreviews: { hero: '<h1>Hero</h1>', cta: '<button>CTA</button>' },
 };
-const components = [{ name: 'hero', fields: { headline: 'Welcome', variant: 'light', settings: { layout: 'basic', enabled: true } } }];
+const components = [{ name: 'hero', fields: { headline: 'Welcome', variant: 'light', settings: { layout: 'basic', enabled: true }, cards: [{ title: 'Card one', text: 'First text' }, { title: 'Card two', text: 'Second text' }] } }];
 const componentRoot = window.arrayTest.renderArrayField(tray, null, 'components', 'components', components, () => {}, {
     components: { type: 'component', options: { allowed: ['hero', 'cta'] } },
 });
 assert.ok(descendants(componentRoot, node => node.tag === 'label').map(text).includes('Hero heading'), 'array items use their component field schema');
 assert.equal(descendants(componentRoot, node => node.tag === 'textarea').length, 1, 'array items use their component input types');
+assert.equal(byClass(componentRoot, 'plenti-array').length, 2, 'arrays nested under component fields use structured-array editors');
+assert.equal(byClass(componentRoot, 'plenti-array-item').length, 3, 'component and both nested cards render as item cards');
+assert.equal(descendants(componentRoot, node => node.tag === 'input' && String(node.value).includes('[object Object]')).length, 0, 'nested object arrays never render as comma-joined text');
 assert.ok(byClass(componentRoot, 'plenti-group').length >= 1, 'objects inside components are collapsible groups by default');
 assert.ok(byClass(componentRoot, 'plenti-group-header').map(text).some(label => label.includes('settings')), 'component object groups retain their labels');
 assert.equal(descendants(componentRoot, node => node.tag === 'input' && node.value === 'hero')[0].attributes.disabled, 'disabled', 'component identity fields honor disabled schema options');
@@ -105,7 +108,7 @@ assert.ok(variantSelect, 'fields.variant renders a select with its configured ch
 assert.equal(variantSelect.children.find(child => child.attributes.selected).value, 'light');
 assert.ok(layoutSelect, 'fields.layout renders a select with its configured choices');
 assert.equal(layoutSelect.children.find(child => child.attributes.selected).value, 'basic');
-byClass(componentRoot, 'plenti-array-add')[0].listeners.click();
+componentRoot.children[1].children.find(child => child.className?.split(/\s+/).includes('plenti-array-add')).listeners.click();
 const pickerText = text(document.body);
 assert.ok(byClass(document.body, 'plenti-component-choice').length === 2, 'allowed components populate the plus-button picker');
 const preview = byClass(document.body, 'plenti-component-preview')[0];
@@ -128,3 +131,13 @@ search.listeners.input();
 assert.equal(byClass(document.body, 'plenti-component-empty')[0].style.display, 'block', 'component search shows an empty state');
 console.log('PASS component array plus button uses allowed components and their field schemas');
 console.log('PASS component picker searches choices and reports empty results');
+
+const explicitComponents = window.arrayTest.componentInput(components, () => {}, {
+    components: { type: 'component', options: { allowed: ['hero', 'cta'] } },
+}, 'components');
+assert.equal(byClass(explicitComponents, 'plenti-array-item').length, 1, 'explicit component arrays use the standard item card');
+assert.equal(byClass(explicitComponents, 'plenti-array-remove').length, 1, 'explicit component arrays use the standard remove control');
+assert.equal(byClass(explicitComponents, 'plenti-component-array-add').length, 1, 'the add row does not reuse the square plus-button class');
+assert.equal(byClass(explicitComponents, 'plenti-array-add').length, 0, 'component-array layout cannot collide with generic add-button styles');
+assert.ok(byClass(explicitComponents, 'plenti-array-item-label').length === 1, 'component names use the standard item label style');
+console.log('PASS explicit component arrays use consistent card and add-row markup');
