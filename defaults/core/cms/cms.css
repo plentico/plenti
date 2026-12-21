@@ -1176,6 +1176,12 @@ body.plenti-tray-settings .plenti-admin-tray .plenti-admin-actions .plenti-tray-
 .plenti-admin-tray .plenti-admin-actions .plenti-btn:disabled:hover {
   background: #f1f5f9;
 }
+.plenti-admin-tray .plenti-admin-actions .plenti-btn.primary.plenti-save-success,
+.plenti-admin-tray .plenti-admin-actions .plenti-btn.primary.plenti-save-success:disabled:hover {
+  background: #16a34a;
+  border-color: #15803d;
+  opacity: 1;
+}
 .plenti-admin-tray .plenti-admin-actions .plenti-btn.primary:disabled:hover {
   background: #2563eb;
 }
@@ -1361,6 +1367,7 @@ body.plenti-tray-dark .plenti-admin-tray .plenti-tok-num { color: #fcd34d; }
 body.plenti-tray-dark .plenti-admin-tray .plenti-tok-bool { color: #7dd3fc; }
 body.plenti-tray-dark .plenti-admin-tray .plenti-json-error { background: #450a0a; border-color: #7f1d1d; color: #fca5a5; }
 body.plenti-tray-dark .plenti-admin-tray .plenti-admin-actions .plenti-btn:disabled:hover { background: #374151; }
+body.plenti-tray-dark .plenti-admin-tray .plenti-admin-actions .plenti-btn.primary.plenti-save-success:disabled:hover { background: #16a34a; }
 body.plenti-tray-dark .plenti-admin-tray .plenti-admin-actions .plenti-btn.primary:disabled:hover { background: #2563eb; }
 body.plenti-tray-dark .plenti-admin-tray .plenti-rich-toolbar {
   background: #1f2937;

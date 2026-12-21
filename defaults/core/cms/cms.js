@@ -16,6 +16,7 @@
     trayJsonMode: false, // tray shows raw JSON source instead of the form
     trayInfoMode: false, // tray shows page info instead of the form
     traySettingsMode: false, // tray shows user preferences
+    traySaving: false, // guards against duplicate saves and keeps re-rendered buttons disabled
     trayOpen: false
   };
 
@@ -1262,7 +1263,7 @@
       }
       errEl.style.display = "none";
       wrap.classList.remove("plenti-json-invalid");
-      if (saveBtn) saveBtn.disabled = false;
+      if (saveBtn) saveBtn.disabled = state.traySaving || false;
       // Live-update the page from valid JSON edits. Template errors are not
       // JSON syntax errors, so keep them out of the JSON validation message.
       Object.keys(state.trayFields).forEach(function (key) {
@@ -1756,7 +1757,9 @@
     var schema = (state.data.schemas && state.data.schemas[item.type]) || {};
     var saveBtn = h("button", {
       class: "plenti-btn primary plenti-tray-save",
-      onclick: function () { saveTray(statusEl); }
+      disabled: state.traySaving ? "disabled" : null,
+      "aria-busy": state.traySaving ? "true" : "false",
+      onclick: function () { saveTray(statusEl, saveBtn); }
     }, ["Save"]);
     var mode = state.trayJsonMode ? "json" : state.trayInfoMode ? "info" : state.traySettingsMode ? "settings" : "form";
     var header = h("div", { class: "plenti-tray-header" }, [
@@ -2051,17 +2054,32 @@
     syncBodyClasses();
   }
 
-  function saveTray(statusEl) {
+  function saveTray(statusEl, saveBtn) {
     var item = state.trayItem;
-    if (!item) return;
+    if (!item || state.traySaving) return Promise.resolve(false);
+    state.traySaving = true;
+    if (saveBtn) {
+      saveBtn.disabled = true;
+      saveBtn.textContent = "Save";
+      saveBtn.setAttribute("aria-busy", "true");
+      saveBtn.classList.remove("plenti-save-success");
+    }
+    function retry() {
+      state.traySaving = false;
+      if (saveBtn) {
+        saveBtn.disabled = false;
+        saveBtn.textContent = "Save";
+        saveBtn.setAttribute("aria-busy", "false");
+      }
+    }
     var dir = item.filepath.indexOf("/") >= 0 ? item.filepath.slice(0, item.filepath.lastIndexOf("/")) : "";
     var pending = state.pendingFilename;
     var filepath = pending ? (dir ? dir + "/" : "") + pending + ".json" : item.filepath;
     // The route may depend on field values (routes in plenti.json) and on the
     // filename; warn and redirect when a save would move the page.
     var newPath = computePath(item.type, filepath.replace(/\.json$/, ""), state.trayFields);
-    confirmRouteChange(item.path, newPath).then(function (ok) {
-      if (!ok) return;
+    return confirmRouteChange(item.path, newPath).then(function (ok) {
+      if (!ok) { retry(); return false; }
       var creating = !!item.pendingCreate;
       statusEl.textContent = "Saving...";
       statusEl.classList.remove("success", "error");
@@ -2074,7 +2092,7 @@
             { file: "content/" + item.filepath, action: "delete" }
           ]
         : [{ file: "content/" + filepath, action: item.pendingCreate ? "create" : "update", contents: contents }];
-      commit(files)
+      return commit(files)
         .then(function () {
           item.fields = JSON.parse(JSON.stringify(state.trayFields));
           sessionStorage.removeItem("plenti_cms_draft");
@@ -2088,18 +2106,37 @@
           item.path = newPath;
           statusEl.innerHTML = ICONS.check + "Saved";
           statusEl.classList.add("success");
+          state.traySaving = false;
+          if (saveBtn) {
+            saveBtn.textContent = "Saved";
+            saveBtn.setAttribute("aria-busy", "false");
+            saveBtn.classList.add("plenti-save-success");
+          }
           setTimeout(function () {
             statusEl.textContent = "";
             statusEl.classList.remove("success");
-          }, 3000);
+            if (saveBtn) {
+              saveBtn.disabled = false;
+              saveBtn.textContent = "Save";
+              saveBtn.classList.remove("plenti-save-success");
+            }
+          }, 2000);
           if (creating || pathChanged) {
             setTimeout(function () { window.location.href = newPath; }, 400);
           }
+          return true;
         })
         .catch(function (err) {
+          retry();
           statusEl.textContent = "Error: " + err.message;
           statusEl.classList.add("error");
+          return false;
         });
+    }).catch(function (err) {
+      retry();
+      statusEl.textContent = "Error: " + err.message;
+      statusEl.classList.add("error");
+      return false;
     });
   }
 

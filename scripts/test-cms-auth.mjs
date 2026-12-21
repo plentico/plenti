@@ -123,6 +123,9 @@ async function scenario(reactiveBody, trayOpen = false) {
         createTextNode: text => ({ text }),
         querySelector: selector => selector === '[plenti-cms]' ? container : null,
     };
+    let saveRequests = 0;
+    let resolveSave;
+    let rejectSave;
     const context = {
         window, document, localStorage,
         sessionStorage: localStorage,
@@ -131,13 +134,20 @@ async function scenario(reactiveBody, trayOpen = false) {
             if (url === '/admin/data.json') {
                 return { json: async () => ({ env: { local: true, cms: { provider: 'local' } }, content: [] }) };
             }
+            if (url === '/postlocal') {
+                saveRequests++;
+                return new Promise((resolve, reject) => {
+                    resolveSave = resolve;
+                    rejectSave = reject;
+                });
+            }
             assert.equal(url, '/core/allContent.json');
             return { ok: true, json: async () => [] };
         },
         console, URL, setTimeout, clearTimeout,
     };
     let source = await readFile(new URL('../defaults/core/cms/cms.js', import.meta.url), 'utf8');
-    source = source.replace(/\}\)\(\);\s*$/, '  window.cmsTest = { componentDefaults, componentInput, computePath, createItemStub, currentPageItem, isSingleType, liveUpdate, matchesContentSearch, orderedFields, renderTraySettings, restoreDraft, setTrayOpen, setTrayMode, startingContent, state, syncBodyClasses };\n})();');
+    source = source.replace(/\}\)\(\);\s*$/, '  window.cmsTest = { componentDefaults, componentInput, computePath, createItemStub, currentPageItem, isSingleType, liveUpdate, matchesContentSearch, orderedFields, renderTraySettings, restoreDraft, saveTray, setTrayOpen, setTrayMode, startingContent, state, syncBodyClasses };\n})();');
     vm.runInNewContext(source, context);
     await new Promise(resolve => setImmediate(resolve));
 
@@ -318,6 +328,41 @@ async function scenario(reactiveBody, trayOpen = false) {
     assert.equal(storage.has('plenti_cms_open_tray'), false, 'closed state saved for navigation');
     for (const name of ['plenti-tray-open', 'plenti-tray-form', 'plenti-tray-info', 'plenti-tray-code', 'plenti-tray-settings']) {
         assert.equal(body.classList.contains(name), false, name + ' removed when tray closes');
+    }
+
+    if (!reactiveBody && !trayOpen) {
+        const saveStatus = new Element('span');
+        const saveButton = new Element('button');
+        window.cmsTest.state.trayItem = {
+            type: 'pages', path: '/about', filepath: 'pages/about.json',
+            fields: { title: 'About' },
+        };
+        window.cmsTest.state.trayFields = { title: 'Updated about' };
+        const saving = window.cmsTest.saveTray(saveStatus, saveButton);
+        assert.equal(saveButton.disabled, true, 'save button is disabled while saving');
+        assert.equal(saveButton.textContent, 'Save', 'save button keeps a stable label while saving');
+        assert.equal(saveButton.attributes['aria-busy'], 'true', 'save progress is exposed to assistive technology');
+        assert.equal(await window.cmsTest.saveTray(saveStatus, saveButton), false, 'a second save is ignored while one is pending');
+        await new Promise(resolve => setImmediate(resolve));
+        assert.equal(saveRequests, 1, 'repeated clicks create only one request');
+        resolveSave({ ok: true });
+        assert.equal(await saving, true, 'successful save resolves');
+        assert.equal(saveButton.textContent, 'Saved', 'save button confirms success');
+        assert.equal(saveButton.disabled, true, 'success state cannot immediately trigger another save');
+        assert.ok(saveButton.classList.contains('plenti-save-success'));
+        assert.equal(saveButton.attributes['aria-busy'], 'false');
+        await new Promise(resolve => setTimeout(resolve, 2050));
+        assert.equal(saveButton.textContent, 'Save', 'success feedback resets to the normal action');
+        assert.equal(saveButton.disabled, false, 'save button becomes available after success feedback');
+
+        const failedSave = window.cmsTest.saveTray(saveStatus, saveButton);
+        await new Promise(resolve => setImmediate(resolve));
+        rejectSave(new Error('network unavailable'));
+        assert.equal(await failedSave, false, 'failed save resolves without an unhandled rejection');
+        assert.equal(saveButton.disabled, false, 'failed save can be retried');
+        assert.equal(saveButton.textContent, 'Save', 'failed save restores the action label');
+        assert.equal(saveStatus.textContent, 'Error: network unavailable', 'failure remains visible in the status');
+        console.log('PASS save button progress, duplicate protection, success, and retry states');
     }
 }
 
