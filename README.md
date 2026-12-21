@@ -64,6 +64,8 @@ my-new-site/
 
 Files and folders in `content/` whose names start with `_` configure the CMS and are not rendered as content nodes, except for the special `_index.json` content file described below.
 
+The editing tray's preferences include a **Preview** mode: **Autofocus** scrolls to a component when you open it or focus one of its fields (the default), **Autofocus & highlight** also outlines it briefly, and **Manual scroll** leaves the page position unchanged.
+
 #### CMS schemas and new-item defaults
 
 Field types define the field controls used by the CMS editing tray. For a collection, place `_fieldtypes.json` in its content folder:

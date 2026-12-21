@@ -37,6 +37,7 @@ class Element {
     appendChild(child) { this.children.push(child); return child; }
     addEventListener(name, handler) { (this.listeners ||= {})[name] = handler; }
     setAttribute(name, value) { this.attributes[name] = value; }
+    getAttribute(name) { return this.attributes[name] ?? null; }
     querySelector(selector) {
         if (selector === '.plenti-admin-bar') {
             return this.children.find(child => child.classList.contains('plenti-admin-bar')) || null;
@@ -122,6 +123,7 @@ async function scenario(reactiveBody, trayOpen = false) {
         createElement: tag => new Element(tag),
         createTextNode: text => ({ text }),
         querySelector: selector => selector === '[plenti-cms]' ? container : null,
+        querySelectorAll: () => [],
     };
     let saveRequests = 0;
     let resolveSave;
@@ -147,7 +149,7 @@ async function scenario(reactiveBody, trayOpen = false) {
         console, URL, setTimeout, clearTimeout,
     };
     let source = await readFile(new URL('../defaults/core/cms/cms.js', import.meta.url), 'utf8');
-    source = source.replace(/\}\)\(\);\s*$/, '  window.cmsTest = { componentDefaults, componentInput, computePath, createItemStub, currentPageItem, isSingleType, liveUpdate, matchesContentSearch, orderedFields, renderTraySettings, restoreDraft, saveTray, setTrayOpen, setTrayMode, startingContent, state, syncBodyClasses };\n})();');
+    source = source.replace(/\}\)\(\);\s*$/, '  window.cmsTest = { bindPreviewFocus, componentDefaults, componentInput, componentPreviewTarget, computePath, createItemStub, currentPageItem, focusPreview, isSingleType, liveUpdate, matchesContentSearch, orderedFields, renderTraySettings, restoreDraft, saveTray, setTrayOpen, setTrayMode, startingContent, state, syncBodyClasses };\n})();');
     vm.runInNewContext(source, context);
     await new Promise(resolve => setImmediate(resolve));
 
@@ -167,14 +169,19 @@ async function scenario(reactiveBody, trayOpen = false) {
     assert.ok(settingsPanel, 'gear view renders preferences in the tray');
     const layoutSelect = descendants(settings, node => node.attributes?.['data-preference'] === 'layout')[0];
     const themeSelect = descendants(settings, node => node.attributes?.['data-preference'] === 'theme')[0];
+    const previewSelect = descendants(settings, node => node.attributes?.['data-preference'] === 'preview')[0];
     assert.equal(layoutSelect.value, trayOpen ? 'overlay' : 'push', 'layout preference shown');
     assert.equal(themeSelect.value, trayOpen ? 'dark' : 'light', 'theme preference shown');
+    assert.equal(previewSelect.value, 'autofocus', 'preview defaults to autofocus');
     layoutSelect.value = 'push';
     layoutSelect.listeners.change({ target: layoutSelect });
     themeSelect.value = 'light';
     themeSelect.listeners.change({ target: themeSelect });
     assert.equal(storage.get('plenti_tray_layout'), 'push', 'layout saved immediately');
     assert.equal(storage.get('plenti_tray_theme'), 'light', 'theme saved immediately');
+    previewSelect.value = 'highlight';
+    previewSelect.listeners.change({ target: previewSelect });
+    assert.equal(storage.get('plenti_tray_preview'), 'highlight', 'preview saved immediately');
     assert.equal(body.classList.contains('plenti-tray-overlay'), false, 'push aside applies immediately');
     assert.equal(body.classList.contains('plenti-tray-dark'), false, 'light theme applies immediately');
     layoutSelect.value = 'overlay';
@@ -232,6 +239,49 @@ async function scenario(reactiveBody, trayOpen = false) {
     assert.ok(body.classList.contains('plenti-tray-open'), 'live update preserves tray state');
     assert.ok(body.classList.contains('plenti-tray-code'), 'live update preserves JSON view state');
     assert.ok(body.classList.contains('site-class'), 'live update preserves site classes');
+
+    const previewTarget = new Element('section');
+    previewTarget.scrollCalls = [];
+    previewTarget.scrollIntoView = options => previewTarget.scrollCalls.push(options);
+    previewTarget.setAttribute('p-for-key', 's1:1');
+    previewTarget.setAttribute('p-comp-node', './components/hero.pico');
+    window.cmsTest.state.trayFields = { sections: [
+        { name: 'quote', fields: { quote: 'First' } },
+        { name: 'hero', fields: { headline: 'Second' } },
+    ] };
+    const componentLoop = new Element('template');
+    componentLoop.setAttribute('p-for', 'section of components');
+    const componentAnchor = new Element('template');
+    componentAnchor.setAttribute('p-comp', '`./components/${section.name}.pico`');
+    componentLoop.setAttribute('p-for-scope-id', 's1');
+    document.body.appendChild(componentLoop);
+    componentAnchor.setAttribute('p-for-key', 's1:1');
+    componentAnchor.nextElementSibling = previewTarget;
+    document.querySelectorAll = selector => {
+        if (selector === 'template[p-comp]') return [componentAnchor];
+        if (selector === 'template[p-for]') return [componentLoop];
+        return [];
+    };
+    assert.equal(window.cmsTest.componentPreviewTarget('sections.1.fields.headline'), previewTarget, 'repeatable component path resolves to its own section');
+    window.cmsTest.focusPreview('sections.1.fields.headline');
+    assert.equal(previewTarget.scrollCalls.length, 1, 'autofocus and highlight scroll the edited section');
+    assert.ok(previewTarget.classList.contains('plenti-preview-highlight'), 'highlight preference outlines the edited section');
+    const previewField = new Element('div');
+    window.cmsTest.bindPreviewFocus(previewField, 'sections.1.fields.headline');
+    previewField.listeners.focusin();
+    assert.equal(previewTarget.scrollCalls.length, 2, 'focusing an input scrolls its section before any edit');
+    previewField.listeners.click();
+    assert.equal(previewTarget.scrollCalls.length, 3, 'clicking an open component or focused input also scrolls its section');
+    delete componentAnchor.attributes['p-for-key'];
+    window.cmsTest.focusPreview('sections.1.fields.headline');
+    assert.equal(previewTarget.scrollCalls.length, 4, 'preview targeting survives Pattr removing anchor keys after a live edit');
+    previewSelect.value = 'manual';
+    previewSelect.listeners.change({ target: previewSelect });
+    window.cmsTest.focusPreview('sections.1.fields.headline');
+    assert.equal(previewTarget.scrollCalls.length, 4, 'manual scroll leaves the preview position unchanged');
+    previewSelect.value = 'autofocus';
+    previewSelect.listeners.change({ target: previewSelect });
+    document.querySelectorAll = () => [];
 
     window.cmsTest.state.data.env.routes = { _index: '/:filename', about: '/:filename', pages: '/:filename' };
     assert.equal(window.cmsTest.computePath('about', 'about', {}), '/about', 'filename route uses the extensionless basename');

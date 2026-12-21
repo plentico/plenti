@@ -685,6 +685,19 @@ body.plenti-tray-resizing .plenti-admin-tray {
 }
 
 /* ---------- Toast notifications ---------- */
+.plenti-preview-highlight {
+  outline: 3px solid #2563eb !important;
+  outline-offset: 4px;
+  animation: plenti-preview-highlight 1.8s ease-out;
+}
+@keyframes plenti-preview-highlight {
+  0%, 65% { outline-color: rgba(37, 99, 235, 1); }
+  100% { outline-color: rgba(37, 99, 235, 0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .plenti-preview-highlight { animation: none; }
+}
+
 .plenti-toast {
   position: fixed;
   bottom: 20px;

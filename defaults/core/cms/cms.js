@@ -1175,8 +1175,118 @@
     return null;
   }
 
+  // Resolve the loop expression that produced a component anchor back to the
+  // field path being edited. Pico leaves these anchors beside the SSR markup,
+  // so they remain stable even when Pattr replaces the rendered elements.
+  function componentPreviewTarget(path) {
+    var anchors = document.querySelectorAll("template[p-comp]");
+    for (var i = 0; i < anchors.length; i++) {
+      var anchor = anchors[i];
+      var loop = anchor;
+      while (loop && (!loop.getAttribute || !loop.getAttribute("p-for"))) loop = loop.parentNode;
+      var anchorKey = anchor.getAttribute("p-for-key") || "";
+      // Pattr's live refresh can remove the key from an in-loop anchor while
+      // retaining it on the component's rendered root. Use either key to find
+      // the loop after an edit, not just during the initial SSR hydration.
+      if (!anchorKey && anchor.nextElementSibling) {
+        anchorKey = anchor.nextElementSibling.getAttribute("p-for-key") || "";
+      }
+      if (!loop && anchorKey.indexOf(":") !== -1) {
+        var scopeId = anchorKey.slice(0, anchorKey.lastIndexOf(":"));
+        var loops = document.querySelectorAll("template[p-for]");
+        for (var l = 0; l < loops.length; l++) {
+          var loopScopeId = loops[l].getAttribute("p-for-scope-id") || "";
+          if (scopeId === loopScopeId || scopeId.slice(-(loopScopeId.length + 1)) === "-" + loopScopeId) {
+            loop = loops[l];
+            break;
+          }
+        }
+      }
+      if (!loop) {
+        var single = (anchor.getAttribute("p-comp") || "").match(/\{content\.fields\.([\w$]+)\.name\}/);
+        if (!single || (path !== single[1] && path.indexOf(single[1] + ".") !== 0)) continue;
+        var singleTarget = anchor.nextElementSibling;
+        if (singleTarget) return singleTarget;
+        continue;
+      }
+      var expression = loop.getAttribute("p-for");
+      var match = expression.match(/^(?:let\s+)?([\w$]+)(?:\s*,\s*[\w$]+)?\s+(?:of|in)\s+(.+)$/);
+      if (!match) continue;
+      var iterable = match[2].trim().replace(/^content\.fields\./, "");
+      var target = anchor.nextElementSibling;
+      while (target && target.tagName === "TEMPLATE") target = target.nextElementSibling;
+      if (!target) continue;
+      var key = anchor.getAttribute("p-for-key") || target.getAttribute("p-for-key") || "";
+      var index = key.slice(key.lastIndexOf(":") + 1);
+      var parts = path.split(".");
+      var indexAt = -1;
+      parts.forEach(function (part, i) { if (/^\d+$/.test(part)) indexAt = i; });
+      var item = null;
+      if (indexAt > 0) {
+        item = parts.slice(0, indexAt + 1).reduce(function (value, part) {
+          return value == null ? null : value[part];
+        }, state.trayFields);
+      }
+      // Loop source aliases (for example `section of components`) do not
+      // contain the content field name. The keyed component root and its name
+      // still identify the corresponding item without guessing by page text.
+      var componentName = target.getAttribute("p-comp-node") || "";
+      if (item && item.name && index === String(parts[indexAt]) &&
+          (componentName === item.name || componentName.slice(-(item.name.length + 6)) === "/" + item.name + ".pico")) {
+        return target;
+      }
+      if (path !== iterable && path.indexOf(iterable + ".") !== 0) continue;
+      if (path !== iterable && parts[iterable.split(".").length] !== index) continue;
+      return target;
+    }
+    return null;
+  }
+
+  function fieldPreviewTarget(path) {
+    var escaped = path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    var binding = new RegExp("content\\.fields\\." + escaped + "(?:\\b|\\[)");
+    var elements = document.querySelectorAll("[p-text], [p-html]");
+    for (var i = 0; i < elements.length; i++) {
+      var el = elements[i];
+      var expression = (el.getAttribute("p-text") || el.getAttribute("p-html") || "").trim();
+      if (binding.test(expression)) return el.closest("section, article") || el;
+    }
+    return null;
+  }
+
+  function focusPreview(path) {
+    var mode = trayPreference("preview");
+    if (mode === "manual") return;
+    var target = componentPreviewTarget(path) || fieldPreviewTarget(path);
+    if (!target || typeof target.scrollIntoView !== "function") return;
+    target.scrollIntoView({
+      behavior: window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+      block: "center"
+    });
+    if (mode !== "highlight") return;
+    if (state.previewHighlight && state.previewHighlight !== target) {
+      state.previewHighlight.classList.remove("plenti-preview-highlight");
+    }
+    clearTimeout(state.previewHighlightTimer);
+    target.classList.add("plenti-preview-highlight");
+    state.previewHighlight = target;
+    state.previewHighlightTimer = setTimeout(function () {
+      target.classList.remove("plenti-preview-highlight");
+      if (state.previewHighlight === target) state.previewHighlight = null;
+    }, 1800);
+  }
+
+  function bindPreviewFocus(element, path) {
+    function focus() { focusPreview(typeof path === "function" ? path() : path); }
+    element.addEventListener("focusin", focus);
+    // Clicking an already-focused input, or opening a collapsed component,
+    // does not emit focusin. Handle both without replacing existing handlers.
+    element.addEventListener("click", focus);
+    return element;
+  }
+
   // Push an edit straight into Pattr's root data so the live page re-renders.
-  function liveUpdate(key, value) {
+  function liveUpdate(key, value, path) {
     state.trayFields[key] = value;
     if (window.Pattr && window.Pattr.data && window.Pattr.data.content) {
       var c = window.Pattr.data.content;
@@ -1192,7 +1302,7 @@
       // Reactive body p-class bindings may replace CMS-managed classes while
       // applying this content update. Restore them after Pattr's deferred DOM
       // walk, including the admin bar's conditional mount when needed.
-      setTimeout(syncAdminBar, 0);
+      setTimeout(function () { syncAdminBar(); focusPreview(path || key); }, 0);
     }
   }
 
@@ -1361,7 +1471,7 @@
     return h("div", { class: "plenti-field" }, [
       type === "object" || type === "group" || type === "nested" ? null : h("label", {}, [fieldLabel(schema, key, relativePath)]),
       fieldInput(key, type, v, function (val) {
-        item[key] = val; commit(); onEdit();
+        item[key] = val; commit(fieldPath); onEdit();
       }, schema, relativePath, tray, statusEl)
     ]);
   }
@@ -1535,7 +1645,7 @@
           slideToggle(fieldsEl, itemOpen);
         }
         // Drag-and-drop reordering (drag by the item header).
-        var card = h("div", { class: "plenti-array-item" }, []);
+        var card = bindPreviewFocus(h("div", { class: "plenti-array-item" }, []), currentPath);
         var header = h("div", { class: "plenti-array-item-header", draggable: "true" }, [
           itemChevron,
           h("span", { class: "plenti-array-grip", title: "Drag to reorder" }, [icon("grip")]),
@@ -1800,16 +1910,16 @@
         var value = state.trayFields[key];
         if (fieldOptions(schema, key).hidden) return;
         if (isStructuredArray(value) && schemaType(schema, key, value) !== "references") {
-          tray.appendChild(renderArrayField(tray, statusEl, key, key, value, function () {
-            liveUpdate(key, value);
+          tray.appendChild(renderArrayField(tray, statusEl, key, key, value, function (path) {
+            liveUpdate(key, value, path || key);
           }, schema));
           return;
         }
         var type = schemaType(schema, key, state.trayFields[key]);
-        tray.appendChild(h("div", { class: "plenti-field" }, [
+        tray.appendChild(bindPreviewFocus(h("div", { class: "plenti-field" }, [
           type === "object" || type === "group" || type === "nested" ? null : h("label", {}, [fieldLabel(schema, key)]),
-          fieldInput(key, type, state.trayFields[key], function (v) { liveUpdate(key, v); }, schema, key, tray, statusEl)
-        ]));
+          fieldInput(key, type, state.trayFields[key], function (v) { liveUpdate(key, v, key); }, schema, key, tray, statusEl)
+        ]), key));
       });
     }
     tray.appendChild(h("div", { class: "plenti-admin-actions" }, [
@@ -2201,6 +2311,7 @@
   function trayPreference(key) {
     var value = localStorage.getItem("plenti_tray_" + key);
     if (key === "layout") return value === "overlay" ? "overlay" : "push";
+    if (key === "preview") return value === "manual" || value === "highlight" ? value : "autofocus";
     return value === "dark" ? "dark" : "light";
   }
 
@@ -2231,6 +2342,7 @@
     }
     option("layout", "Layout", [["push", "Push aside"], ["overlay", "Overlay"]]);
     option("theme", "Theme", [["light", "Light"], ["dark", "Dark"]]);
+    option("preview", "Preview", [["autofocus", "Autofocus"], ["highlight", "Autofocus & highlight"], ["manual", "Manual scroll"]]);
     tray.appendChild(panel);
   }
 
