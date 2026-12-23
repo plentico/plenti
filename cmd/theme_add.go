@@ -64,7 +64,7 @@ To use https://plenti.co as a theme for example, run: plenti new theme git@githu
 
 func getRepoName(url string) string {
 	// Get the last part of the git URL to isolate the repository name.
-	parts := strings.Split(url, "/")
+	parts := strings.Split(strings.TrimRight(url, "/"), "/")
 	return parts[len(parts)-1]
 }
 
